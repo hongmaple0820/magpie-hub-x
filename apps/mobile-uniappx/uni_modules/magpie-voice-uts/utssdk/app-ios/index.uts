@@ -1,0 +1,38 @@
+import { AVSpeechBoundary, AVSpeechSynthesizer, AVSpeechUtterance, AVSpeechSynthesisVoice } from 'AVFoundation'
+import { VoiceCaptureCallbacks } from '../interface.uts'
+
+export type { VoiceCaptureCallbacks }
+
+let synth: AVSpeechSynthesizer? = nil
+
+export function speakableText(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, '（代码块已略过）')
+    .replace(/^\s*\|.*\|\s*$/gm, '')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function startVoiceCapture(_mode: 'ptt' | 'call', cbs: VoiceCaptureCallbacks): void {
+  const rec = uni.getRecorderManager()
+  rec.onStop((_res) => {
+    cbs.onFinalText?.('')
+  })
+  rec.start({ format: 'wav', sampleRate: 16000, numberOfChannels: 1 })
+}
+
+export function stopVoiceCapture(): void {
+  try { uni.getRecorderManager().stop() } catch (_e) {}
+  synth?.stopSpeaking(at: .immediate)
+}
+
+export function speakText(text: string): void {
+  const clean = speakableText(text)
+  if (clean == '') return
+  if (synth == nil) synth = AVSpeechSynthesizer()
+  synth?.stopSpeaking(at: .immediate)
+  const utt = AVSpeechUtterance(string: clean)
+  utt.voice = AVSpeechSynthesisVoice(language: 'zh-CN')
+  synth?.speak(utt)
+}

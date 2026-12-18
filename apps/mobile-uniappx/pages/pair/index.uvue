@@ -1,0 +1,62 @@
+<template>
+  <view class="pair-wrap">
+    <view class="mh-card">
+      <text class="title">扫码绑定受控电脑</text>
+      <text class="desc">在电脑终端运行 node services/magpie-hubd/src/cli.mjs start 获取一次性配对二维码或 URI。</text>
+      <button class="scan-btn" @click="scanQr">调用相机扫码配对</button>
+    </view>
+
+    <view class="mh-card">
+      <text class="title">或粘贴配对链接 (magpie://pair?...)</text>
+      <textarea v-model="manualUri" class="uri-input" placeholder="粘贴 magpie://pair?v=1&code=..." />
+      <button class="bind-btn" @click="submitUri">建立 E2EE 加密配对</button>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+import { ref } from 'vue'
+import { parsePairingUri } from '../../utils/protocol.uts'
+import { pairAndAddHost } from '../../stores/hub.uts'
+
+const manualUri = ref('')
+
+function handleOfferRaw(raw: string) {
+  const offer = parsePairingUri(raw)
+  if (offer == null) {
+    uni.showToast({ title: '配对码格式无效或已损坏', icon: 'none' })
+    return
+  }
+  uni.showLoading({ title: 'Noise IK 握手配对中…' })
+  pairAndAddHost(offer, (ok, err) => {
+    uni.hideLoading()
+    if (ok) {
+      uni.showToast({ title: `已绑定 ${offer.hostName}`, icon: 'success' })
+      uni.navigateBack()
+    } else {
+      uni.showToast({ title: err || '配对失败', icon: 'none' })
+    }
+  })
+}
+
+function scanQr() {
+  uni.scanCode({
+    success: (res) => {
+      handleOfferRaw(res.result)
+    }
+  })
+}
+
+function submitUri() {
+  handleOfferRaw(manualUri.value)
+}
+</script>
+
+<style lang="scss" scoped>
+.pair-wrap { padding: 16px; }
+.title { font-size: 15px; font-weight: 700; color: #eef1f7; margin-bottom: 6px; }
+.desc { font-size: 12px; color: #8b93a5; margin-bottom: 12px; }
+.scan-btn { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; border-radius: 10px; }
+.uri-input { width: 100%; height: 96px; background-color: #141518; color: #eef1f7; border-radius: 8px; padding: 8px; font-size: 12px; margin-bottom: 10px; }
+.bind-btn { background-color: #22c55e; color: #0b0c0e; font-weight: 700; border-radius: 10px; }
+</style>

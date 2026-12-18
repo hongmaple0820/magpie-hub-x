@@ -1,0 +1,9 @@
+{
+  "id": "magpie-crypto-uts",
+  "displayName": "Magpie E2EE Crypto & Biometric UTS",
+  "version": "0.1.0",
+  "description": "X25519 + HKDF-SHA256 + ChaCha20-Poly1305 E2EE 信道与跨端生物识别门禁",
+  "uni_modules": {
+    "is_uniappx": true
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@magpie-hub/hubd",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./src/hub-server.mjs",
+  "exports": {
+    ".": "./src/hub-server.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs start",
+    "test": "node --test test/*.test.mjs"
+  }
+}

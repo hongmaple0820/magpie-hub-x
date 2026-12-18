@@ -1,0 +1,58 @@
+import Notification from 'android.app.Notification'
+import NotificationChannel from 'android.app.NotificationChannel'
+import NotificationManager from 'android.app.NotificationManager'
+import Context from 'android.content.Context'
+import Build from 'android.os.Build'
+import { IslandState } from '../../../utils/protocol.uts'
+
+const CHANNEL_ID = 'magpie_live_island'
+const NOTIF_ID = 43101
+
+function getManager(): NotificationManager | null {
+  const ctx = UTSAndroid.getAppContext()
+  if (ctx == null) return null
+  return ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+}
+
+export function updateDynamicIsland(state: IslandState): void {
+  const ctx = UTSAndroid.getAppContext()
+  const mgr = getManager()
+  if (ctx == null || mgr == null) return
+  if (!state.active) {
+    stopDynamicIsland()
+    return
+  }
+
+  if (Build.VERSION.SDK_INT >= 26) {
+    const ch = new NotificationChannel(CHANNEL_ID, '鹊枢实况窗与灵动胶囊', NotificationManager.IMPORTANCE_LOW)
+    ch.setShowBadge(false)
+    mgr.createNotificationChannel(ch)
+  }
+
+  const title = state.pendingCount > 0
+    ? `⏳ ${state.pendingCount} 项待批 · ${state.runningCount} 运行`
+    : `🐦 ${state.runningCount} 个 Agent 工作中`
+
+  const builder = Build.VERSION.SDK_INT >= 26
+    ? new Notification.Builder(ctx, CHANNEL_ID)
+    : new Notification.Builder(ctx)
+
+  builder
+    .setSmallIcon(ctx.getApplicationInfo().icon)
+    .setContentTitle(title.slice(0, 32))
+    .setContentText(state.headline.slice(0, 64))
+    .setOngoing(true)
+    .setOnlyAlertOnce(true)
+
+  if (Build.VERSION.SDK_INT >= 36) {
+    // Android 16 Live Updates promoted ongoing metadata hook
+    builder.setColorized(state.pendingCount > 0)
+  }
+
+  mgr.notify(NOTIF_ID, builder.build())
+}
+
+export function stopDynamicIsland(): void {
+  const mgr = getManager()
+  if (mgr != null) mgr.cancel(NOTIF_ID)
+}

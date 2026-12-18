@@ -1,0 +1,10 @@
+import { InboxItem } from '../../../utils/protocol.uts'
+
+export function startKeepaliveService(): void {}
+
+export function postApprovalNotification(item: InboxItem): void {
+  if (item.id === '') return
+  if (item.risk.rank >= 2) {
+    uni.vibrateLong()
+  }
+}

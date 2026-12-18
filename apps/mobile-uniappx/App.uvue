@@ -1,0 +1,23 @@
+<script lang="uts">
+import { initHubStore } from './stores/hub.uts'
+
+export default {
+  onLaunch() {
+    initHubStore()
+  },
+  onShow() {
+    // 回到前台立即补齐增量事件
+  },
+  onHide() {
+    // 切后台降级为系统通知 / 灵动岛 / 悬浮宠接力
+  }
+}
+</script>
+
+<style lang="scss">
+page {
+  background-color: #141518;
+  color: #eef1f7;
+  font-size: 14px;
+}
+</style>

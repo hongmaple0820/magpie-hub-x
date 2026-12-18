@@ -1,0 +1,16 @@
+{
+  "name": "@magpie-hub/relay",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./src/relay.mjs",
+  "exports": {
+    ".": "./src/relay.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/bin.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

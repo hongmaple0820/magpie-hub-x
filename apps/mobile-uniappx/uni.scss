@@ -1,0 +1,41 @@
+/* Obsidian & Ceramic 设计令牌 — 100% 延续 magpie-hud 审美规范 */
+$obsidian-bg: #141518;
+$obsidian-surface: #1c1d22;
+$obsidian-elevated: #24262d;
+$obsidian-border: rgba(255, 255, 255, 0.08);
+$obsidian-text: #eef1f7;
+$obsidian-muted: #8b93a5;
+
+$ceramic-bg: #f4f5f8;
+$ceramic-surface: #ffffff;
+$ceramic-border: rgba(20, 21, 24, 0.08);
+$ceramic-text: #181a20;
+
+$sem-ok: #22c55e;
+$sem-warn: #f59e0b;
+$sem-danger: #ef4444;
+$sem-primary: #5ea2ff;
+$sem-accent: #a78bfa;
+
+$radius-lg: 16px;
+$radius-md: 12px;
+$radius-sm: 8px;
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.mh-card {
+  background-color: $obsidian-surface;
+  border: 1px solid $obsidian-border;
+  border-radius: $radius-lg;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.mh-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}

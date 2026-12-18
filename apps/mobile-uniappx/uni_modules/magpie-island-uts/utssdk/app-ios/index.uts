@@ -1,0 +1,53 @@
+import { IslandState } from '../../../utils/protocol.uts'
+#if canImport(ActivityKit)
+import { Activity, ActivityAuthorizationInfo, ActivityContent } from 'ActivityKit'
+#endif
+
+#if canImport(ActivityKit)
+@available(iOS 16.2, *)
+struct MagpieIslandAttributes: ActivityAttributes {
+  public struct ContentState: Codable, Hashable {
+    var headline: String
+    var runningCount: Int
+    var pendingCount: Int
+    var tightestLevel: String
+  }
+  var hostLabel: String
+}
+#endif
+
+export function updateDynamicIsland(state: IslandState): void {
+  if (!state.active) {
+    stopDynamicIsland()
+    return
+  }
+  #if canImport(ActivityKit)
+  if #available(iOS 16.2, *) {
+    if !ActivityAuthorizationInfo().areActivitiesEnabled { return }
+    const contentState = MagpieIslandAttributes.ContentState(
+      headline: String(state.headline.prefix(80)),
+      runningCount: Int(state.runningCount),
+      pendingCount: Int(state.pendingCount),
+      tightestLevel: state.tightestLevel,
+    )
+    const content = ActivityContent(state: contentState, staleDate: nil)
+    const existing = Activity<MagpieIslandAttributes>.activities
+    if let act = existing.first {
+      Task { await act.update(content) }
+    } else {
+      const attrs = MagpieIslandAttributes(hostLabel: '鹊枢 X')
+      _ = try? Activity.request(attributes: attrs, content: content, pushType: .token)
+    }
+  }
+  #endif
+}
+
+export function stopDynamicIsland(): void {
+  #if canImport(ActivityKit)
+  if #available(iOS 16.2, *) {
+    for act in Activity<MagpieIslandAttributes>.activities {
+      Task { await act.end(nil, dismissalPolicy: .immediate) }
+    }
+  }
+  #endif
+}

@@ -1,0 +1,326 @@
+import { HostNode, PairingOffer } from './protocol.uts'
+import {
+  createEphemeralKey,
+  deriveChannelFromHandshake,
+  ensureClientIdentity,
+  openFrame,
+  sealFrame,
+} from '@/uni_modules/magpie-crypto-uts'
+
+export type RpcCallback = (ok: boolean, result: UTSJSONObject | null, errorMsg: string) => void
+
+export type EventListener = (event: string, data: UTSJSONObject) => void
+
+const DEFAULT_WEIXIN_RELAY = 'wss://relay.scale-os.hongmaple.top/v1/link'
+
+type ClassifiedEndpoint = {
+  url: string
+  track: string
+  trackLabel: string
+  priority: number
+  isRelay: boolean
+}
+
+function classifyEndpoint(url: string): ClassifiedEndpoint {
+  const lower = url.toLowerCase()
+  const isRelay = lower.includes('/v1/link')
+  if (lower.includes('127.0.0.1') || lower.includes('localhost')) {
+    return { url, track: 'loopback', trackLabel: '本机回环', priority: 90, isRelay }
+  }
+  if (isRelay) {
+    return { url, track: 'relay', trackLabel: 'E2EE 中继', priority: 40, isRelay: true }
+  }
+  if (lower.includes('.ts.net') || /:\/\/100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(lower)) {
+    return { url, track: 'tailscale', trackLabel: 'Tailscale', priority: 20, isRelay: false }
+  }
+  if (/:\/\/(?:192\.168\.|10\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(lower)) {
+    return { url, track: 'lan', trackLabel: 'LAN 直连', priority: 10, isRelay: false }
+  }
+  return { url, track: 'tunnel', trackLabel: '公网隧道', priority: 30, isRelay: false }
+}
+
+class HostConnection {
+  host: HostNode
+  socket: SocketTask | null = null
+  connected: boolean = false
+  spliceId: string = ''
+  sessionId: string = ''
+  rpcSeq: number = 0
+  pending: Map<number, RpcCallback> = new Map()
+  onEvent: EventListener | null = null
+
+  constructor(host: HostNode, onEvent: EventListener | null) {
+    this.host = host
+    this.onEvent = onEvent
+  }
+
+  /**
+   * 微信小程序合规路由：仅走已备案 WSS 中继 / 公网域名隧道；
+   * App 端（Android/iOS/HarmonyOS）自动从 candidates 中并发竞速（LAN > Tailscale > Tunnel > 中继，127.0.0.1 作兜底）。
+   */
+  selectEndpoints(offer?: PairingOffer): { primary: ClassifiedEndpoint[]; lastResort: ClassifiedEndpoint[] } {
+    const rawCands = offer != null ? offer.candidates : this.host.candidates
+    const seen = new Set<string>()
+    const all: ClassifiedEndpoint[] = []
+    for (let i = 0; i < rawCands.length; i++) {
+      const u = rawCands[i].trim()
+      if (u === '' || seen.has(u)) continue
+      seen.add(u)
+      all.push(classifyEndpoint(u))
+    }
+
+    // #ifdef MP-WEIXIN
+    const wssOnly = all.filter((c) => {
+      const low = c.url.toLowerCase()
+      return low.startsWith('wss://') && !low.includes('.ts.net') && !low.includes('.trycloudflare.com')
+    })
+    if (wssOnly.length > 0) {
+      wssOnly.sort((a, b) => a.priority - b.priority)
+      return { primary: wssOnly, lastResort: [] }
+    }
+    return { primary: [classifyEndpoint(DEFAULT_WEIXIN_RELAY)], lastResort: [] }
+    // #endif
+
+    // #ifndef MP-WEIXIN
+    const primary: ClassifiedEndpoint[] = []
+    const lastResort: ClassifiedEndpoint[] = []
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].track === 'loopback') lastResort.push(all[i])
+      else primary.push(all[i])
+    }
+    if (primary.length === 0 && lastResort.length === 0) {
+      primary.push(classifyEndpoint(DEFAULT_WEIXIN_RELAY))
+    }
+    primary.sort((a, b) => a.priority - b.priority)
+    return { primary, lastResort }
+    // #endif
+  }
+
+  connect(otp: string = '', offer?: PairingOffer, onReady?: (ok: boolean, err: string) => void) {
+    const plan = this.selectEndpoints(offer)
+    const batch = plan.primary.length > 0 ? plan.primary : plan.lastResort
+    this.raceBatch(batch, otp, plan.primary.length > 0 ? plan.lastResort : [], onReady)
+  }
+
+  private raceBatch(
+    candidates: ClassifiedEndpoint[],
+    otp: string,
+    fallbackBatch: ClassifiedEndpoint[],
+    onReady?: (ok: boolean, err: string) => void,
+  ) {
+    if (candidates.length === 0) {
+      if (onReady != null) onReady(false, '无可用连接候选地址')
+      return
+    }
+
+    const identity = ensureClientIdentity()
+    const t0 = Date.now()
+    let settled = false
+    let failedCount = 0
+    let fatalAuthErr = ''
+    const activeTasks: SocketTask[] = []
+
+    const abortAllExcept = (winner: SocketTask) => {
+      for (let i = 0; i < activeTasks.length; i++) {
+        if (activeTasks[i] !== winner) {
+          try { activeTasks[i].close({ code: 1000, reason: 'Candidate lost race' }) } catch (_e) {}
+        }
+      }
+    }
+
+    const handleFailure = (errText: string, isAuthFatal: boolean) => {
+      if (settled) return
+      failedCount += 1
+      if (isAuthFatal && fatalAuthErr === '') fatalAuthErr = errText
+      if (failedCount >= candidates.length) {
+        if (fatalAuthErr !== '') {
+          settled = true
+          if (onReady != null) onReady(false, fatalAuthErr)
+          return
+        }
+        if (fallbackBatch.length > 0) {
+          this.raceBatch(fallbackBatch, otp, [], onReady)
+          return
+        }
+        settled = true
+        if (onReady != null) onReady(false, errText !== '' ? errText : '所有连接路径均失败')
+      }
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      const cand = candidates[i]
+      const clientEphPub = i === 0 ? identity.ephPubB64 : createEphemeralKey()
+      let candSpliceId = ''
+      let candSessionId = ''
+      let candHandshaked = false
+
+      const task = uni.connectSocket({
+        url: cand.url,
+        success: () => {},
+        fail: (err) => handleFailure(err.errMsg, false),
+      })
+      activeTasks.push(task)
+
+      task.onOpen(() => {
+        if (settled) {
+          try { task.close({ code: 1000, reason: 'Already settled' }) } catch (_e) {}
+          return
+        }
+        if (cand.isRelay) {
+          task.send({
+            data: JSON.stringify({
+              type: 'client.connect',
+              hostId: this.host.hostId,
+              clientId: identity.deviceId,
+            }),
+          })
+        } else {
+          this.sendClientHello(task, identity, clientEphPub, otp, false, '')
+        }
+      })
+
+      task.onMessage((res) => {
+        const raw = typeof res.data === 'string' ? res.data : ''
+        if (raw === '') return
+
+        // 获胜连接进入稳定 E2EE 业务帧接收
+        if (settled && this.socket === task && candHandshaked) {
+          let payloadStr = raw
+          if (cand.isRelay) {
+            const env = JSON.parse(raw) as UTSJSONObject
+            const t = env.getString('type') ?? ''
+            if (t === 'splice.closed') {
+              this.connected = false
+              this.host.online = false
+              return
+            }
+            if (t !== 'splice.frame') return
+            payloadStr = env.getString('data') ?? ''
+          }
+          const plain = openFrame(candSessionId, payloadStr)
+          if (plain == null) return
+          const msg = JSON.parse(plain) as UTSJSONObject
+          const mType = msg.getString('type') ?? ''
+          if (mType === 'rpc.res') {
+            const id = msg.getNumber('id') ?? 0
+            const cb = this.pending.get(id)
+            if (cb != null) {
+              this.pending.delete(id)
+              const ok = msg.getBoolean('ok') ?? false
+              cb(ok, msg.getJSON('result'), msg.getString('error') ?? '')
+            }
+          } else if (mType === 'event' && this.onEvent != null) {
+            const evName = msg.getString('event') ?? ''
+            const evData = msg.getJSON('data') ?? ({} as UTSJSONObject)
+            this.host.lastSeq = msg.getNumber('seq') ?? this.host.lastSeq
+            this.onEvent(evName, evData)
+          }
+          return
+        }
+
+        if (settled) return
+
+        const ctrl = JSON.parse(raw) as UTSJSONObject
+        const ctrlType = ctrl.getString('type') ?? ''
+        if (ctrlType === 'client.connected') {
+          candSpliceId = ctrl.getString('spliceId') ?? ''
+          const pinnedKey = ctrl.getString('hostPubKey') ?? ''
+          if (pinnedKey !== '' && pinnedKey !== this.host.pubKey) {
+            task.close({ code: 4002, reason: 'Host key pin mismatch' })
+            handleFailure('主机公钥指纹异常变更，已阻断连接', true)
+            return
+          }
+          this.sendClientHello(task, identity, clientEphPub, otp, true, candSpliceId)
+          return
+        }
+
+        let helloObj = ctrl
+        if (cand.isRelay && ctrlType === 'splice.frame') {
+          helloObj = JSON.parse(ctrl.getString('data') ?? '{}') as UTSJSONObject
+        }
+        const hType = helloObj.getString('type') ?? ''
+        if (hType === 'host.error') {
+          const code = helloObj.getString('code') ?? ''
+          const isAuth = code === 'OTP_INVALID' || code === 'OTP_USED' || code === 'OTP_EXPIRED' || code === 'KEY_PIN_MISMATCH' || code === 'DEVICE_REVOKED'
+          task.close({ code: 4001, reason: code })
+          handleFailure(helloObj.getString('error') ?? '握手失败', isAuth)
+          return
+        }
+        if (hType === 'host.hello') {
+          const hostEph = helloObj.getString('hostEphemeralPubB64') ?? ''
+          candSessionId = deriveChannelFromHandshake(this.host.hostId, this.host.pubKey, hostEph, clientEphPub)
+          candHandshaked = true
+          settled = true
+          this.socket = task
+          this.spliceId = candSpliceId
+          this.sessionId = candSessionId
+          this.connected = true
+          this.host.online = true
+          this.host.latencyMs = Date.now() - t0
+          this.host.activeTrack = cand.trackLabel
+          this.host.bootId = helloObj.getString('bootId') ?? ''
+          abortAllExcept(task)
+          if (onReady != null) onReady(true, '')
+        }
+      })
+
+      task.onClose(() => {
+        if (this.socket === task) {
+          this.connected = false
+          this.host.online = false
+        } else if (!settled && !candHandshaked) {
+          handleFailure('连接提前关闭', false)
+        }
+      })
+    }
+  }
+
+  private sendClientHello(
+    task: SocketTask,
+    identity: { deviceId: string; staticPubB64: string; ephPubB64: string },
+    clientEphPub: string,
+    otp: string,
+    viaRelay: boolean,
+    spliceId: string,
+  ) {
+    const hello = JSON.stringify({
+      type: 'client.hello',
+      deviceId: identity.deviceId,
+      name: 'Magpie-Hub-Mobile',
+      platform: 'uniappx',
+      capabilities: ['e2ee.x25519-chacha20.v1'],
+      clientStaticPubB64: identity.staticPubB64,
+      clientEphemeralPubB64: clientEphPub,
+      otp,
+    })
+    if (viaRelay) {
+      task.send({ data: JSON.stringify({ type: 'splice.frame', spliceId, data: hello }) })
+    } else {
+      task.send({ data: hello })
+    }
+  }
+
+  rpc(method: string, params: UTSJSONObject, cb: RpcCallback) {
+    if (!this.connected || this.socket == null) {
+      cb(false, null, '主机离线')
+      return
+    }
+    const id = ++this.rpcSeq
+    this.pending.set(id, cb)
+    const plain = JSON.stringify({ type: 'rpc.req', id, method, params })
+    const sealed = sealFrame(this.sessionId, plain)
+    if (this.spliceId !== '') {
+      this.socket.send({ data: JSON.stringify({ type: 'splice.frame', spliceId: this.spliceId, data: sealed }) })
+    } else {
+      this.socket.send({ data: sealed })
+    }
+  }
+}
+
+export const connections = new Map<string, HostConnection>()
+
+export function connectHost(host: HostNode, otp: string, offer: PairingOffer | null, onEvent: EventListener, onReady: (ok: boolean, err: string) => void) {
+  const conn = new HostConnection(host, onEvent)
+  connections.set(host.hostId, conn)
+  conn.connect(otp, offer ?? undefined, onReady)
+}

@@ -1,0 +1,28 @@
+import { VoiceCaptureCallbacks } from '../interface.uts'
+
+export type { VoiceCaptureCallbacks }
+
+export function speakableText(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, '（代码块已略过）')
+    .replace(/^\s*\|.*\|\s*$/gm, '')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function startVoiceCapture(_mode: 'ptt' | 'call', cbs: VoiceCaptureCallbacks): void {
+  const rec = uni.getRecorderManager()
+  rec.onFrameRecorded((frame: { frameBuffer: ArrayBuffer }) => {
+    if (cbs.onPcmFrame != null && frame.frameBuffer != null) {
+      cbs.onPcmFrame(uni.arrayBufferToBase64(frame.frameBuffer), -20)
+    }
+  })
+  rec.start({ format: 'PCM', sampleRate: 16000, numberOfChannels: 1, frameSize: 2 })
+}
+
+export function stopVoiceCapture(): void {
+  try { uni.getRecorderManager().stop() } catch (_e) {}
+}
+
+export function speakText(_text: string): void {}

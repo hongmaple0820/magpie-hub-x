@@ -1,0 +1,21 @@
+export type ClientIdentity = {
+  deviceId: string
+  staticPubB64: string
+  ephPubB64: string
+}
+
+export interface IMagpieCryptoModule {
+  ensureClientIdentity(): ClientIdentity
+  createEphemeralKey(): string
+  deriveChannelFromHandshake(
+    hostId: string,
+    hostStaticPub: string,
+    hostEphPub: string,
+    clientEphPub?: string,
+  ): string
+  sealFrame(sessionId: string, plaintext: string): string
+  openFrame(sessionId: string, wireText: string): string | null
+  requestBiometricConfirm(reason: string, cb: (verified: boolean) => void): void
+}
+
+export type { ClientIdentity as MagpieClientIdentity }

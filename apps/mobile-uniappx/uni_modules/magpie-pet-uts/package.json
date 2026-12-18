@@ -1,0 +1,9 @@
+{
+  "id": "magpie-pet-uts",
+  "displayName": "Magpie Mobile Pet Pip UTS",
+  "version": "0.1.0",
+  "description": "小鹊移动端悬浮宠 / iOS 画中画伴随宠 / 触觉与物理反馈",
+  "uni_modules": {
+    "is_uniappx": true
+  }
+}

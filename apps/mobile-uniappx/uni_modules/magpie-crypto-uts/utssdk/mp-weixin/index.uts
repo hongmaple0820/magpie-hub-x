@@ -1,0 +1,520 @@
+// 微信小程序纯 JS 零依赖 E2EE 密码引擎：X25519 + SHA-256 + HKDF-SHA256 + ChaCha20-Poly1305
+// 与服务端 packages/protocol/src/crypto.mjs 及 pure-crypto.mjs 逐字节互通
+
+export type ClientIdentity = {
+  deviceId: string
+  staticPubB64: string
+  ephPubB64: string
+}
+
+const B64_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const B64_MAP: Record<string, number> = {}
+for (let i = 0; i < B64_ALPHA.length; i++) B64_MAP[B64_ALPHA[i]] = i
+B64_MAP['-'] = 62
+B64_MAP['_'] = 63
+
+function toB64Url(bytes: Uint8Array): string {
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 3) {
+    const a = bytes[i]
+    const b = i + 1 < bytes.length ? bytes[i + 1] : 0
+    const c = i + 2 < bytes.length ? bytes[i + 2] : 0
+    const n = (a << 16) | (b << 8) | c
+    out += B64_ALPHA[(n >>> 18) & 63]
+    out += B64_ALPHA[(n >>> 12) & 63]
+    if (i + 1 < bytes.length) out += B64_ALPHA[(n >>> 6) & 63]
+    if (i + 2 < bytes.length) out += B64_ALPHA[n & 63]
+  }
+  return out.replace(/\+/g, '-').replace(/\//g, '_')
+}
+
+function fromB64Url(str: string): Uint8Array {
+  const clean = str.replace(/=+$/g, '')
+  const out = new Uint8Array(Math.floor((clean.length * 3) / 4))
+  let p = 0
+  for (let i = 0; i < clean.length; i += 4) {
+    const c0 = B64_MAP[clean[i]] ?? 0
+    const c1 = B64_MAP[clean[i + 1]] ?? 0
+    const has2 = i + 2 < clean.length
+    const has3 = i + 3 < clean.length
+    const c2 = has2 ? (B64_MAP[clean[i + 2]] ?? 0) : 0
+    const c3 = has3 ? (B64_MAP[clean[i + 3]] ?? 0) : 0
+    const n = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3
+    out[p++] = (n >>> 16) & 0xff
+    if (has2) out[p++] = (n >>> 8) & 0xff
+    if (has3) out[p++] = n & 0xff
+  }
+  return out.subarray(0, p)
+}
+
+function utf8Encode(str: string): Uint8Array {
+  const escaped = unescape(encodeURIComponent(str))
+  const out = new Uint8Array(escaped.length)
+  for (let i = 0; i < escaped.length; i++) out[i] = escaped.charCodeAt(i)
+  return out
+}
+
+function utf8Decode(bytes: Uint8Array): string {
+  let raw = ''
+  for (let i = 0; i < bytes.length; i++) raw += String.fromCharCode(bytes[i])
+  return decodeURIComponent(escape(raw))
+}
+
+function randomBytes32(): Uint8Array {
+  const out = new Uint8Array(32)
+  // #ifdef MP-WEIXIN
+  const gCrypto = (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function')
+    ? crypto
+    : ((typeof wx !== 'undefined' && typeof wx.getRandomValues === 'function') ? wx : null)
+  if (gCrypto != null) {
+    gCrypto.getRandomValues(out)
+    return out
+  }
+  // #endif
+  for (let i = 0; i < 32; i++) out[i] = Math.floor(Math.random() * 256)
+  return out
+}
+
+const SHA_K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]
+
+function rotr(x: number, n: number): number { return (x >>> n) | (x << (32 - n)) }
+
+function sha256(data: Uint8Array): Uint8Array {
+  const paddedLen = Math.ceil((data.length + 9) / 64) * 64
+  const padded = new Uint8Array(paddedLen)
+  padded.set(data, 0)
+  padded[data.length] = 0x80
+  const dv = new DataView(padded.buffer)
+  dv.setUint32(paddedLen - 8, Math.floor((data.length * 8) / 0x100000000), false)
+  dv.setUint32(paddedLen - 4, (data.length * 8) >>> 0, false)
+
+  const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19])
+  const w = new Uint32Array(64)
+  for (let off = 0; off < paddedLen; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false)
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3)
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10)
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0
+    }
+    let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7]
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)
+      const ch = (e & f) ^ (~e & g)
+      const t1 = (hh + S1 + ch + SHA_K[i] + w[i]) >>> 0
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)
+      const maj = (a & b) ^ (a & c) ^ (b & c)
+      const t2 = (S0 + maj) >>> 0
+      hh = g; g = f; f = e; e = (d + t1) >>> 0
+      d = c; c = b; b = a; a = (t1 + t2) >>> 0
+    }
+    h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0
+    h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0; h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + hh) >>> 0
+  }
+  const out = new Uint8Array(32)
+  const odv = new DataView(out.buffer)
+  for (let i = 0; i < 8; i++) odv.setUint32(i * 4, h[i], false)
+  return out
+}
+
+function hmacSha256(key: Uint8Array, data: Uint8Array): Uint8Array {
+  const k = key.length > 64 ? sha256(key) : key
+  const kp = new Uint8Array(64)
+  kp.set(k, 0)
+  const ipad = new Uint8Array(64 + data.length)
+  const opad = new Uint8Array(96)
+  for (let i = 0; i < 64; i++) { ipad[i] = kp[i] ^ 0x36; opad[i] = kp[i] ^ 0x5c }
+  ipad.set(data, 64)
+  opad.set(sha256(ipad), 64)
+  return sha256(opad)
+}
+
+function hkdfSha256(ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, len: number): Uint8Array {
+  const prk = hmacSha256(salt.length > 0 ? salt : new Uint8Array(32), ikm)
+  const n = Math.ceil(len / 32)
+  const okm = new Uint8Array(n * 32)
+  let prev = new Uint8Array(0)
+  for (let i = 1; i <= n; i++) {
+    const inp = new Uint8Array(prev.length + info.length + 1)
+    inp.set(prev, 0); inp.set(info, prev.length); inp[prev.length + info.length] = i
+    prev = hmacSha256(prk, inp)
+    okm.set(prev, (i - 1) * 32)
+  }
+  return okm.subarray(0, len)
+}
+
+function gf(init?: number[]): Float64Array {
+  const r = new Float64Array(16)
+  if (init != null) for (let i = 0; i < init.length; i++) r[i] = init[i]
+  return r
+}
+const GF_121665 = gf([0xdb41, 1])
+
+function car25519(o: Float64Array): void {
+  for (let i = 0; i < 16; i++) {
+    o[i] += 65536
+    const c = Math.floor(o[i] / 65536)
+    o[(i + 1) * (i < 15 ? 1 : 0)] += c - 1 + 37 * (c - 1) * (i === 15 ? 1 : 0)
+    o[i] -= c * 65536
+  }
+}
+
+function sel25519(p: Float64Array, q: Float64Array, b: number): void {
+  const c = ~(b - 1)
+  for (let i = 0; i < 16; i++) {
+    const t = c & (p[i] ^ q[i])
+    p[i] ^= t; q[i] ^= t
+  }
+}
+
+function A(o: Float64Array, a: Float64Array, b: Float64Array): void { for (let i = 0; i < 16; i++) o[i] = a[i] + b[i] }
+function Z(o: Float64Array, a: Float64Array, b: Float64Array): void { for (let i = 0; i < 16; i++) o[i] = a[i] - b[i] }
+function M(o: Float64Array, a: Float64Array, b: Float64Array): void {
+  const t = new Float64Array(31)
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) t[i + j] += a[i] * b[j]
+  for (let i = 0; i < 15; i++) t[i] += 38 * t[i + 16]
+  for (let i = 0; i < 16; i++) o[i] = t[i]
+  car25519(o); car25519(o)
+}
+function S(o: Float64Array, a: Float64Array): void { M(o, a, a) }
+
+function inv25519(o: Float64Array, i: Float64Array): void {
+  const c = gf()
+  for (let k = 0; k < 16; k++) c[k] = i[k]
+  for (let a = 253; a >= 0; a--) {
+    S(c, c)
+    if (a !== 2 && a !== 4) M(c, c, i)
+  }
+  for (let k = 0; k < 16; k++) o[k] = c[k]
+}
+
+function x25519(scalar32: Uint8Array, point32: Uint8Array): Uint8Array {
+  const z = new Uint8Array(32)
+  for (let i = 0; i < 32; i++) z[i] = scalar32[i]
+  z[0] &= 248
+  z[31] = (z[31] & 127) | 64
+
+  const x = new Float64Array(80)
+  for (let i = 0; i < 16; i++) x[i] = point32[2 * i] + (point32[2 * i + 1] << 8)
+  x[15] &= 0x7fff
+
+  const a = gf([1]), b = gf(), c = gf(), d = gf([1]), e = gf(), f = gf()
+  for (let i = 0; i < 16; i++) b[i] = x[i]
+
+  for (let i = 254; i >= 0; --i) {
+    const r = (z[i >>> 3] >>> (i & 7)) & 1
+    sel25519(a, b, r); sel25519(c, d, r)
+    A(e, a, c); Z(a, a, c); A(c, b, d); Z(b, b, d)
+    S(d, e); S(f, a); M(a, c, a); M(c, b, e)
+    A(e, a, c); Z(a, a, c); S(b, a); Z(c, d, f)
+    M(a, c, GF_121665); A(a, a, d); M(c, c, a); M(a, d, f); M(d, b, x); S(b, e)
+    sel25519(a, b, r); sel25519(c, d, r)
+  }
+  inv25519(c, c)
+  M(a, a, c)
+  const t = gf()
+  for (let i = 0; i < 16; i++) t[i] = a[i]
+  car25519(t); car25519(t); car25519(t)
+  const m = gf()
+  for (let j = 0; j < 2; j++) {
+    m[0] = t[0] - 0xffed
+    for (let i = 1; i < 15; i++) { m[i] = t[i] - 0xffff - ((m[i - 1] >> 16) & 1); m[i - 1] &= 0xffff }
+    m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1)
+    const carry = (m[15] >> 16) & 1
+    m[14] &= 0xffff
+    sel25519(t, m, 1 - carry)
+  }
+  const out = new Uint8Array(32)
+  for (let i = 0; i < 16; i++) { out[2 * i] = t[i] & 0xff; out[2 * i + 1] = t[i] >> 8 }
+  return out
+}
+
+const BASE9 = new Uint8Array(32)
+BASE9[0] = 9
+
+function rotl32(v: number, n: number): number { return ((v << n) | (v >>> (32 - n))) >>> 0 }
+function qr(s: Uint32Array, a: number, b: number, c: number, d: number): void {
+  s[a] = (s[a] + s[b]) >>> 0; s[d] = rotl32(s[d] ^ s[a], 16)
+  s[c] = (s[c] + s[d]) >>> 0; s[b] = rotl32(s[b] ^ s[c], 12)
+  s[a] = (s[a] + s[b]) >>> 0; s[d] = rotl32(s[d] ^ s[a], 8)
+  s[c] = (s[c] + s[d]) >>> 0; s[b] = rotl32(s[b] ^ s[c], 7)
+}
+
+function ccBlock(key32: Uint8Array, counter: number, nonce12: Uint8Array): Uint8Array {
+  const st = new Uint32Array(16)
+  st[0] = 0x61707865; st[1] = 0x3320646e; st[2] = 0x79622d32; st[3] = 0x6b206574
+  const kdv = new DataView(key32.buffer, key32.byteOffset, 32)
+  const ndv = new DataView(nonce12.buffer, nonce12.byteOffset, 12)
+  for (let i = 0; i < 8; i++) st[4 + i] = kdv.getUint32(i * 4, true)
+  st[12] = counter >>> 0
+  for (let i = 0; i < 3; i++) st[13 + i] = ndv.getUint32(i * 4, true)
+  const w = new Uint32Array(st)
+  for (let i = 0; i < 10; i++) {
+    qr(w, 0, 4, 8, 12); qr(w, 1, 5, 9, 13); qr(w, 2, 6, 10, 14); qr(w, 3, 7, 11, 15)
+    qr(w, 0, 5, 10, 15); qr(w, 1, 6, 11, 12); qr(w, 2, 7, 8, 13); qr(w, 3, 4, 9, 14)
+  }
+  const out = new Uint8Array(64)
+  const odv = new DataView(out.buffer)
+  for (let i = 0; i < 16; i++) odv.setUint32(i * 4, (w[i] + st[i]) >>> 0, true)
+  return out
+}
+
+function ccXor(key32: Uint8Array, counter0: number, nonce12: Uint8Array, inp: Uint8Array): Uint8Array {
+  const out = new Uint8Array(inp.length)
+  let c = counter0 >>> 0
+  for (let off = 0; off < inp.length; off += 64) {
+    const ks = ccBlock(key32, c, nonce12)
+    c = (c + 1) >>> 0
+    const end = Math.min(64, inp.length - off)
+    for (let i = 0; i < end; i++) out[off + i] = inp[off + i] ^ ks[i]
+  }
+  return out
+}
+
+function decode13(src16: Uint8Array, out10: Float64Array, hibit: number): void {
+  let acc = 0, bits = 0, idx = 0
+  for (let i = 0; i < 16; i++) {
+    acc += src16[i] * (1 << bits)
+    bits += 8
+    while (bits >= 13) {
+      out10[idx++] = acc & 0x1fff
+      acc = Math.floor(acc / 8192)
+      bits -= 13
+    }
+  }
+  out10[9] = acc + (hibit !== 0 ? 2048 : 0)
+}
+
+function poly1305Mac(otk32: Uint8Array, msg: Uint8Array): Uint8Array {
+  const rb = new Uint8Array(16)
+  rb.set(otk32.subarray(0, 16), 0)
+  rb[3] &= 15; rb[7] &= 15; rb[11] &= 15; rb[15] &= 15
+  rb[4] &= 252; rb[8] &= 252; rb[12] &= 252
+  const r = new Float64Array(10)
+  decode13(rb, r, 0)
+  const h = new Float64Array(10), n = new Float64Array(10), d = new Float64Array(10)
+  for (let off = 0; off < msg.length; off += 16) {
+    const rem = msg.length - off
+    const blk = new Uint8Array(16)
+    if (rem >= 16) { blk.set(msg.subarray(off, off + 16), 0); decode13(blk, n, 1) }
+    else { blk.set(msg.subarray(off), 0); blk[rem] = 1; decode13(blk, n, 0) }
+    for (let i = 0; i < 10; i++) h[i] += n[i]
+    for (let k = 0; k < 10; k++) {
+      let sum = 0
+      for (let i = 0; i < 10; i++) {
+        const j = k - i
+        sum += j >= 0 ? h[i] * r[j] : 5 * h[i] * r[j + 10]
+      }
+      d[k] = sum
+    }
+    let carry = 0
+    for (let i = 0; i < 10; i++) { const v = d[i] + carry; h[i] = v % 8192; carry = Math.floor(v / 8192) }
+    h[0] += carry * 5; carry = Math.floor(h[0] / 8192); h[0] %= 8192; h[1] += carry
+  }
+  let c = 0
+  for (let i = 0; i < 10; i++) { const v = h[i] + c; h[i] = v % 8192; c = Math.floor(v / 8192) }
+  h[0] += c * 5; c = Math.floor(h[0] / 8192); h[0] %= 8192; h[1] += c
+  const g = new Float64Array(10)
+  c = 5
+  for (let i = 0; i < 10; i++) { const v = h[i] + c; g[i] = v % 8192; c = Math.floor(v / 8192) }
+  const src = (c & 1) !== 0 ? g : h
+  const tag = new Uint8Array(16)
+  let bitBuf = 0, bitCnt = 0, outByte = 0, carryAdd = 0
+  for (let i = 0; i < 10 && outByte < 16; i++) {
+    bitBuf += src[i] * (1 << bitCnt)
+    bitCnt += 13
+    while (bitCnt >= 8 && outByte < 16) {
+      const sum = (bitBuf & 0xff) + otk32[16 + outByte] + carryAdd
+      tag[outByte++] = sum & 0xff
+      carryAdd = sum >> 8
+      bitBuf = Math.floor(bitBuf / 256)
+      bitCnt -= 8
+    }
+  }
+  return tag
+}
+
+function buildMacData(aad: Uint8Array, ct: Uint8Array): Uint8Array {
+  const pad = (l: number) => (l % 16 === 0 ? 0 : 16 - (l % 16))
+  const ap = pad(aad.length), cp = pad(ct.length)
+  const buf = new Uint8Array(aad.length + ap + ct.length + cp + 16)
+  let p = 0
+  buf.set(aad, p); p += aad.length + ap
+  buf.set(ct, p); p += ct.length + cp
+  const dv = new DataView(buf.buffer)
+  dv.setUint32(p, aad.length >>> 0, true); dv.setUint32(p + 4, Math.floor(aad.length / 0x100000000), true)
+  dv.setUint32(p + 8, ct.length >>> 0, true); dv.setUint32(p + 12, Math.floor(ct.length / 0x100000000), true)
+  return buf
+}
+
+// 会话与瞬态密钥缓存
+const ephPrivByPub = new Map<string, Uint8Array>()
+const sessions = new Map<string, { sendKey: Uint8Array; recvKey: Uint8Array; sendSeq: number; recvSeq: number }>()
+
+export function ensureClientIdentity(): ClientIdentity {
+  let deviceId = (uni.getStorageSync('magpie_device_id') as string) || ''
+  if (deviceId === '') {
+    deviceId = 'wx_' + Date.now().toString(36)
+    uni.setStorageSync('magpie_device_id', deviceId)
+  }
+  let staticPrivB64 = (uni.getStorageSync('magpie_static_priv') as string) || ''
+  let staticPubB64 = (uni.getStorageSync('magpie_static_pub') as string) || ''
+  if (staticPrivB64 === '' || staticPubB64 === '') {
+    const priv = randomBytes32()
+    const pub = x25519(priv, BASE9)
+    staticPrivB64 = toB64Url(priv)
+    staticPubB64 = toB64Url(pub)
+    uni.setStorageSync('magpie_static_priv', staticPrivB64)
+    uni.setStorageSync('magpie_static_pub', staticPubB64)
+  }
+  const ephPubB64 = createEphemeralKey()
+  return { deviceId, staticPubB64, ephPubB64 }
+}
+
+export function createEphemeralKey(): string {
+  const ephPriv = randomBytes32()
+  const ephPubB64 = toB64Url(x25519(ephPriv, BASE9))
+  ephPrivByPub.set(ephPubB64, ephPriv)
+  return ephPubB64
+}
+
+export function deriveChannelFromHandshake(
+  hostId: string,
+  hostStaticPub: string,
+  hostEphPub: string,
+  clientEphPub: string = '',
+): string {
+  const staticPrivB64 = (uni.getStorageSync('magpie_static_priv') as string) || ''
+  const staticPubB64 = (uni.getStorageSync('magpie_static_pub') as string) || ''
+  let ephPubB64 = clientEphPub
+  if (ephPubB64 === '') {
+    const first = ephPrivByPub.keys().next()
+    ephPubB64 = first.done ? '' : first.value
+  }
+  const ephPriv = ephPrivByPub.get(ephPubB64)
+  if (ephPriv == null || staticPrivB64 === '') {
+    throw new Error('Missing client handshake keys')
+  }
+  ephPrivByPub.delete(ephPubB64)
+
+  const hs = fromB64Url(hostStaticPub)
+  const he = fromB64Url(hostEphPub)
+  const cs = fromB64Url(staticPubB64)
+  const ce = fromB64Url(ephPubB64)
+  const staticPriv = fromB64Url(staticPrivB64)
+
+  const dh1 = x25519(ephPriv, hs)
+  const dh2 = x25519(staticPriv, hs)
+  const dh3 = x25519(ephPriv, he)
+
+  const prefix = utf8Encode('magpie-hub-e2ee-v1|')
+  const transcript = new Uint8Array(prefix.length + 128)
+  transcript.set(prefix, 0); transcript.set(cs, prefix.length); transcript.set(ce, prefix.length + 32)
+  transcript.set(hs, prefix.length + 64); transcript.set(he, prefix.length + 96)
+  const th = sha256(transcript)
+
+  const ikm = new Uint8Array(96)
+  ikm.set(dh1, 0); ikm.set(dh2, 32); ikm.set(dh3, 64)
+  const sendKey = hkdfSha256(ikm, th, utf8Encode('magpie-c2s'), 32)
+  const recvKey = hkdfSha256(ikm, th, utf8Encode('magpie-s2c'), 32)
+
+  const sessionId = `sess_${hostId}_${Date.now().toString(36)}`
+  sessions.set(sessionId, { sendKey, recvKey, sendSeq: 0, recvSeq: 0 })
+  return sessionId
+}
+
+export function sealFrame(sessionId: string, plaintext: string): string {
+  const s = sessions.get(sessionId)
+  if (s == null) throw new Error('Unknown E2EE session')
+  const raw = utf8Encode(plaintext)
+  const framed = new Uint8Array(1 + raw.length)
+  framed[0] = 0x00
+  framed.set(raw, 1)
+
+  const seq = s.sendSeq++
+  const nonce = new Uint8Array(12)
+  const ndv = new DataView(nonce.buffer)
+  ndv.setUint32(4, seq >>> 0, true); ndv.setUint32(8, Math.floor(seq / 0x100000000), true)
+
+  const aad = new Uint8Array(9)
+  aad[0] = 0x01
+  const adv = new DataView(aad.buffer)
+  adv.setUint32(1, seq >>> 0, true); adv.setUint32(5, Math.floor(seq / 0x100000000), true)
+
+  const otk = ccBlock(s.sendKey, 0, nonce).subarray(0, 32)
+  const ct = ccXor(s.sendKey, 1, nonce, framed)
+  const tag = poly1305Mac(otk, buildMacData(aad, ct))
+
+  const pkt = new Uint8Array(24 + ct.length)
+  const pdv = new DataView(pkt.buffer)
+  pdv.setUint32(0, seq >>> 0, true); pdv.setUint32(4, Math.floor(seq / 0x100000000), true)
+  pkt.set(tag, 8)
+  pkt.set(ct, 24)
+  return toB64Url(pkt)
+}
+
+export function openFrame(sessionId: string, wireText: string): string | null {
+  const s = sessions.get(sessionId)
+  if (s == null) return null
+  const buf = fromB64Url(wireText)
+  if (buf.length < 25) return null
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+  const seq = dv.getUint32(0, true) + dv.getUint32(4, true) * 0x100000000
+  if (seq !== s.recvSeq) return null
+
+  const tag = buf.subarray(8, 24)
+  const ct = buf.subarray(24)
+  const nonce = new Uint8Array(12)
+  const ndv = new DataView(nonce.buffer)
+  ndv.setUint32(4, seq >>> 0, true); ndv.setUint32(8, Math.floor(seq / 0x100000000), true)
+
+  const aad = new Uint8Array(9)
+  aad[0] = 0x02
+  const adv = new DataView(aad.buffer)
+  adv.setUint32(1, seq >>> 0, true); adv.setUint32(5, Math.floor(seq / 0x100000000), true)
+
+  const otk = ccBlock(s.recvKey, 0, nonce).subarray(0, 32)
+  const expectedTag = poly1305Mac(otk, buildMacData(aad, ct))
+  let diff = 0
+  for (let i = 0; i < 16; i++) diff |= expectedTag[i] ^ tag[i]
+  if (diff !== 0) return null
+
+  const framed = ccXor(s.recvKey, 1, nonce, ct)
+  s.recvSeq += 1
+  if (framed.length < 1 || framed[0] !== 0x00) return null
+  return utf8Decode(framed.subarray(1))
+}
+
+export function requestBiometricConfirm(reason: string, cb: (verified: boolean) => void): void {
+  uni.checkIsSupportSoterAuthentication({
+    success: (res) => {
+      if (res.supportMode != null && res.supportMode.length > 0) {
+        uni.startSoterAuthentication({
+          requestAuthModes: res.supportMode,
+          challenge: 'magpie_wx_' + Date.now(),
+          authContent: reason,
+          success: () => cb(true),
+          fail: () => cb(false),
+        })
+      } else {
+        uni.showModal({
+          title: '高危指令二次核验',
+          content: reason,
+          confirmText: '确认放行',
+          success: (m) => cb(m.confirm),
+          fail: () => cb(false),
+        })
+      }
+    },
+    fail: () => cb(false),
+  })
+}

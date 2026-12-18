@@ -1,0 +1,6 @@
+import { IslandState } from '../../../utils/protocol.uts'
+
+export interface IMagpieIslandModule {
+  updateDynamicIsland(state: IslandState): void
+  stopDynamicIsland(): void
+}

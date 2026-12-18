@@ -1,0 +1,63 @@
+import Notification from 'android.app.Notification'
+import NotificationChannel from 'android.app.NotificationChannel'
+import NotificationManager from 'android.app.NotificationManager'
+import Context from 'android.content.Context'
+import Build from 'android.os.Build'
+
+const CH_WRIST = 'magpie_wrist_digest'
+
+function sanitizePacketForWrist(packetJson: string): UTSJSONObject | null {
+  if (packetJson.toByteArray().size > 256) return null
+  try {
+    const obj = JSON.parseObject(packetJson)
+    if (obj == null) return null
+    const rk = obj.getNumber('rk') ?? 0
+    if (rk >= 2) {
+      // 安全硬围栏：rk >= 2 物理剥离 ok / allow / allowed-once，手环端只允许查看或拒绝
+      const rawActs = obj.getArray<string>('acts')
+      const safeActs: string[] = []
+      if (rawActs != null) {
+        for (let i = 0; i < rawActs.length; i++) {
+          const a = rawActs[i]
+          if (a != 'ok' && a != 'allow' && a != 'allowed-once') safeActs.push(a)
+        }
+      }
+      if (safeActs.length == 0) safeActs.push('open')
+      obj.set('acts', safeActs)
+    }
+    return obj
+  } catch (_e) {
+    return null
+  }
+}
+
+export function pushWristDigest(packetJson: string): void {
+  const pkt = sanitizePacketForWrist(packetJson)
+  if (pkt == null) return
+  const ctx = UTSAndroid.getAppContext()
+  if (ctx == null) return
+  const mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+  if (mgr == null) return
+
+  if (Build.VERSION.SDK_INT >= 26) {
+    mgr.createNotificationChannel(new NotificationChannel(CH_WRIST, '鹊枢腕端摘要', NotificationManager.IMPORTANCE_DEFAULT))
+  }
+
+  const ag = pkt.getString('ag') ?? 'Agent'
+  const summary = pkt.getString('s') ?? ''
+  const rk = pkt.getNumber('rk') ?? 0
+  const shortTitle = (rk >= 2 ? `⛔${ag}` : `🐦${ag}`).slice(0, 12)
+
+  const builder = Build.VERSION.SDK_INT >= 26
+    ? new Notification.Builder(ctx, CH_WRIST)
+    : new Notification.Builder(ctx)
+
+  builder
+    .setSmallIcon(ctx.getApplicationInfo().icon)
+    .setContentTitle(shortTitle)
+    .setContentText(summary.slice(0, 48))
+    .extend(new Notification.WearableExtender().setHintHideIcon(false))
+    .setAutoCancel(true)
+
+  mgr.notify(43109, builder.build())
+}

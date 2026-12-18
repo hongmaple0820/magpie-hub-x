@@ -1,0 +1,46 @@
+import { createHubServer } from "./hub-server.mjs";
+import { createTransportManager } from "./transport-manager.mjs";
+
+const cmd = process.argv[2] || "start";
+const directHost = process.env.MAGPIE_HUBD_HOST || "0.0.0.0";
+const directPort = Number(process.env.MAGPIE_HUBD_PORT || 4310);
+const relayUrl = process.env.MAGPIE_HUBD_RELAY || null;
+const transportOptions = {
+  publicTunnelUrl: process.env.MAGPIE_HUBD_TUNNEL_URL || null,
+  tailscaleServe: process.env.MAGPIE_HUBD_TAILSCALE_SERVE === "1",
+  tailscaleServePort: Number(process.env.MAGPIE_HUBD_TAILSCALE_PORT || 4310),
+  cloudflaredQuick: process.env.MAGPIE_HUBD_CF_QUICK === "1",
+};
+
+if (cmd === "probe") {
+  const tm = createTransportManager({ localPort: directPort, relayUrl, ...transportOptions });
+  const report = tm.probe();
+  console.log(JSON.stringify({ ok: true, ...report }, null, 2));
+  process.exit(0);
+}
+
+const hub = await createHubServer({ directHost, directPort, relayUrl, transportOptions });
+const info = await hub.start();
+
+if (cmd === "pair") {
+  const { offer, uri } = hub.createPairingOffer();
+  console.log(JSON.stringify({ ok: true, offer, uri, transportStatus: info.transportStatus }, null, 2));
+  await hub.stop();
+  process.exit(0);
+}
+
+console.log(`[magpie-hubd] hostId=${info.hostId} (${info.hostName})`);
+console.log(`[magpie-hubd] direct WS: ${info.directWsUrl}`);
+if (info.loopbackMcpUrl) console.log(`[magpie-hubd] loopback MCP: ${info.loopbackMcpUrl}`);
+console.log(`[magpie-hubd] candidates: ${info.candidates.join(", ")}`);
+
+const { offer, uri } = hub.createPairingOffer();
+console.log(`[magpie-hubd] pairing OTP=${offer.otp} (fingerprint=${offer.fingerprint})`);
+console.log(`[magpie-hubd] pairing URI: ${uri}`);
+
+const shutdown = async () => {
+  await hub.stop();
+  process.exit(0);
+};
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);

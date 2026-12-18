@@ -1,0 +1,200 @@
+import { ChaChaPoly, Curve25519, HKDF, SHA256, SymmetricKey } from 'CryptoKit'
+import { Data } from 'Foundation'
+import { LAContext, LAPolicy } from 'LocalAuthentication'
+import { ClientIdentity } from '../interface.uts'
+
+export type { ClientIdentity }
+
+class IosSession {
+  sendKey: SymmetricKey
+  recvKey: SymmetricKey
+  sendSeq: number = 0
+  recvSeq: number = 0
+  constructor(sendKey: SymmetricKey, recvKey: SymmetricKey) {
+    this.sendKey = sendKey
+    this.recvKey = recvKey
+  }
+}
+
+const ephPrivByPub = new Map<string, Curve25519.KeyAgreement.PrivateKey>()
+const sessions = new Map<string, IosSession>()
+
+function toB64Url(data: Data): string {
+  return data.base64EncodedString()
+    .replace('+', '-')
+    .replace('/', '_')
+    .replace('=', '')
+}
+
+function fromB64Url(str: string): Data | null {
+  let b64 = str.replace('-', '+').replace('_', '/')
+  const rem = b64.length % 4
+  if (rem > 0) b64 += '='.repeat(4 - rem)
+  return Data(base64Encoded: b64)
+}
+
+function makeLeUint64(seq: number): Data {
+  let v = UInt64(seq).littleEndian
+  return Data(bytes: &v, count: 8)
+}
+
+function makeNonce12(seq: number): ChaChaPoly.Nonce {
+  let d = Data(count: 4)
+  d.append(makeLeUint64(seq))
+  return try! ChaChaPoly.Nonce(data: d)
+}
+
+function makeAad9(dir: UInt8, seq: number): Data {
+  let d = Data([dir])
+  d.append(makeLeUint64(seq))
+  return d
+}
+
+export function ensureClientIdentity(): ClientIdentity {
+  let deviceId = (uni.getStorageSync('magpie_device_id') as string) || ''
+  if (deviceId == '') {
+    deviceId = 'ios_' + Date.now().toString(36)
+    uni.setStorageSync('magpie_device_id', deviceId)
+  }
+  let staticPrivB64 = (uni.getStorageSync('magpie_static_priv') as string) || ''
+  let staticPubB64 = (uni.getStorageSync('magpie_static_pub') as string) || ''
+  if (staticPrivB64 == '' || staticPubB64 == '') {
+    const priv = Curve25519.KeyAgreement.PrivateKey()
+    staticPrivB64 = toB64Url(priv.rawRepresentation)
+    staticPubB64 = toB64Url(priv.publicKey.rawRepresentation)
+    uni.setStorageSync('magpie_static_priv', staticPrivB64)
+    uni.setStorageSync('magpie_static_pub', staticPubB64)
+  }
+  const ephPubB64 = createEphemeralKey()
+  return { deviceId, staticPubB64, ephPubB64 }
+}
+
+export function createEphemeralKey(): string {
+  const eph = Curve25519.KeyAgreement.PrivateKey()
+  const pubB64 = toB64Url(eph.publicKey.rawRepresentation)
+  ephPrivByPub.set(pubB64, eph)
+  return pubB64
+}
+
+export function deriveChannelFromHandshake(
+  hostId: string,
+  hostStaticPub: string,
+  hostEphPub: string,
+  clientEphPub: string = '',
+): string {
+  const staticPrivB64 = (uni.getStorageSync('magpie_static_priv') as string) || ''
+  const staticPubB64 = (uni.getStorageSync('magpie_static_pub') as string) || ''
+  let keyPub = clientEphPub
+  if (keyPub == '' && ephPrivByPub.size > 0) {
+    keyPub = ephPrivByPub.keys.first()
+  }
+  const ephPriv = ephPrivByPub.get(keyPub)
+  const staticPrivData = fromB64Url(staticPrivB64)
+  const hsData = fromB64Url(hostStaticPub)
+  const heData = fromB64Url(hostEphPub)
+  const csData = fromB64Url(staticPubB64)
+  const ceData = fromB64Url(keyPub)
+
+  if (ephPriv == null || staticPrivData == null || hsData == null || heData == null || csData == null || ceData == null) {
+    throw new Error('Missing iOS E2EE handshake keys')
+  }
+  ephPrivByPub.delete(keyPub)
+
+  const staticPriv = try! Curve25519.KeyAgreement.PrivateKey(rawRepresentation: staticPrivData)
+  const hsKey = try! Curve25519.KeyAgreement.PublicKey(rawRepresentation: hsData)
+  const heKey = try! Curve25519.KeyAgreement.PublicKey(rawRepresentation: heData)
+
+  const dh1 = try! ephPriv.sharedSecretFromKeyAgreement(with: hsKey)
+  const dh2 = try! staticPriv.sharedSecretFromKeyAgreement(with: hsKey)
+  const dh3 = try! ephPriv.sharedSecretFromKeyAgreement(with: heKey)
+
+  var transcript = 'magpie-hub-e2ee-v1|'.data(using: .utf8)!
+  transcript.append(csData)
+  transcript.append(ceData)
+  transcript.append(hsData)
+  transcript.append(heData)
+  const th = Data(SHA256.hash(data: transcript))
+
+  var ikmData = Data()
+  dh1.withUnsafeBytes { ikmData.append(contentsOf: $0) }
+  dh2.withUnsafeBytes { ikmData.append(contentsOf: $0) }
+  dh3.withUnsafeBytes { ikmData.append(contentsOf: $0) }
+  const ikm = SymmetricKey(data: ikmData)
+
+  const sendKey = HKDF<SHA256>.deriveKey(
+    inputKeyMaterial: ikm,
+    salt: th,
+    info: 'magpie-c2s'.data(using: .utf8)!,
+    outputByteCount: 32,
+  )
+  const recvKey = HKDF<SHA256>.deriveKey(
+    inputKeyMaterial: ikm,
+    salt: th,
+    info: 'magpie-s2c'.data(using: .utf8)!,
+    outputByteCount: 32,
+  )
+  const sessionId = `sess_${hostId}_${Date.now().toString(36)}`
+  sessions.set(sessionId, new IosSession(sendKey, recvKey))
+  return sessionId
+}
+
+export function sealFrame(sessionId: string, plaintext: string): string {
+  const s = sessions.get(sessionId)
+  if (s == null) throw new Error('Unknown iOS E2EE session')
+  var framed = Data([0x00])
+  framed.append(plaintext.data(using: .utf8)!)
+
+  const seq = s.sendSeq
+  s.sendSeq += 1
+  const sealed = try! ChaChaPoly.seal(
+    framed,
+    using: s.sendKey,
+    nonce: makeNonce12(seq),
+    authenticating: makeAad9(0x01, seq),
+  )
+  var out = makeLeUint64(seq)
+  out.append(sealed.tag)
+  out.append(sealed.ciphertext)
+  return toB64Url(out)
+}
+
+export function openFrame(sessionId: string, wireText: string): string | null {
+  const s = sessions.get(sessionId)
+  if (s == null) return null
+  const buf = fromB64Url(wireText)
+  if (buf == null || buf.count < 25) return null
+  const seqVal = buf.subdata(in: 0..<8).withUnsafeBytes { $0.load(as: UInt64.self).littleEndian }
+  if (Int(seqVal) != s.recvSeq) return null
+
+  const tag = buf.subdata(in: 8..<24)
+  const ct = buf.subdata(in: 24..<buf.count)
+  try {
+    const box = try ChaChaPoly.SealedBox(nonce: makeNonce12(s.recvSeq), ciphertext: ct, tag: tag)
+    const framed = try ChaChaPoly.open(box, using: s.recvKey, authenticating: makeAad9(0x02, s.recvSeq))
+    s.recvSeq += 1
+    if (framed.count < 1 || framed[0] != 0x00) return null
+    return String(data: framed.subdata(in: 1..<framed.count), encoding: .utf8)
+  } catch (_e) {
+    return null
+  }
+}
+
+export function requestBiometricConfirm(reason: string, cb: (verified: boolean) => void): void {
+  const ctx = LAContext()
+  var err: NSError? = nil
+  if (ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err)) {
+    ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { success, _ in
+      DispatchQueue.main.async {
+        cb(success)
+      }
+    }
+    return
+  }
+  uni.startSoterAuthentication({
+    requestAuthModes: ['facial', 'fingerPrint'],
+    challenge: 'magpie_ios_' + Date.now(),
+    authContent: reason,
+    success: () => cb(true),
+    fail: () => cb(false),
+  })
+}

@@ -1,0 +1,134 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const MOBILE_DIR = join(ROOT, "apps", "mobile-uniappx");
+const HUB_SERVER_PATH = join(ROOT, "services", "magpie-hubd", "src", "hub-server.mjs");
+
+const PLUGINS = [
+  "magpie-crypto-uts",
+  "magpie-island-uts",
+  "magpie-pet-uts",
+  "magpie-push-uts",
+  "magpie-voice-uts",
+  "magpie-wearable-uts",
+];
+const PLATFORMS = ["app-android", "app-ios", "app-harmony", "mp-weixin"];
+
+function walkFiles(dir, exts) {
+  const out = [];
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, ent.name);
+    if (ent.isDirectory()) {
+      if (ent.name === "node_modules" || ent.name === "unpackage") continue;
+      out.push(...walkFiles(full, exts));
+    } else if (exts.some((ext) => ent.name.endsWith(ext))) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+const errors = [];
+
+// 1. Check all 6 UTS plugins structure & manifests
+for (const plugin of PLUGINS) {
+  const pDir = join(MOBILE_DIR, "uni_modules", plugin);
+  const pkgPath = join(pDir, "package.json");
+  if (!existsSync(pkgPath)) {
+    errors.push(`Missing package.json: ${plugin}`);
+  } else {
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+    if (pkg?.uni_modules?.is_uniappx !== true) {
+      errors.push(`${plugin}/package.json missing uni_modules.is_uniappx: true`);
+    }
+  }
+  const ifacePath = join(pDir, "utssdk", "interface.uts");
+  if (!existsSync(ifacePath)) errors.push(`Missing utssdk/interface.uts: ${plugin}`);
+  for (const plat of PLATFORMS) {
+    const platFile = join(pDir, "utssdk", plat, "index.uts");
+    if (!existsSync(platFile)) {
+      errors.push(`Missing platform implementation: ${plugin}/utssdk/${plat}/index.uts`);
+    }
+  }
+}
+
+// 2. Verify magpie-crypto-uts has NO plaintext stubs on any platform
+for (const plat of PLATFORMS) {
+  const f = join(MOBILE_DIR, "uni_modules", "magpie-crypto-uts", "utssdk", plat, "index.uts");
+  if (existsSync(f)) {
+    const src = readFileSync(f, "utf8");
+    if (/return\s+plaintext\b/.test(src) || /return\s+wireText\b/.test(src)) {
+      errors.push(`Plaintext stub detected in magpie-crypto-uts/${plat}`);
+    }
+    if (!src.includes("sealFrame") || !src.includes("openFrame") || !src.includes("createEphemeralKey")) {
+      errors.push(`Incomplete E2EE API in magpie-crypto-uts/${plat}`);
+    }
+  }
+}
+
+// 3. Verify high-risk fences on push & wearable native implementations
+for (const plat of PLATFORMS) {
+  const pushFile = join(MOBILE_DIR, "uni_modules", "magpie-push-uts", "utssdk", plat, "index.uts");
+  if (existsSync(pushFile)) {
+    const src = readFileSync(pushFile, "utf8");
+    if (!/rank\s*>=?\s*2|rank\s*===\s*0|rank\s*==\s*0/.test(src)) {
+      errors.push(`Missing rank safety fence in magpie-push-uts/${plat}`);
+    }
+  }
+  const wearFile = join(MOBILE_DIR, "uni_modules", "magpie-wearable-uts", "utssdk", plat, "index.uts");
+  if (existsSync(wearFile)) {
+    const src = readFileSync(wearFile, "utf8");
+    if (!src.includes("256") || !/rk\s*>=\s*2/.test(src)) {
+      errors.push(`Missing <=256B or rk>=2 safety fence in magpie-wearable-uts/${plat}`);
+    }
+  }
+}
+
+// 4. Verify zero direct utssdk/interface.uts imports outside uni_modules & 100% RPC method coverage
+const hubServerSrc = readFileSync(HUB_SERVER_PATH, "utf8");
+const serverRpcMethods = new Set();
+for (const m of hubServerSrc.matchAll(/case\s+"([a-z0-9_.]+)"\s*:/g)) {
+  serverRpcMethods.add(m[1]);
+}
+
+const appFiles = walkFiles(MOBILE_DIR, [".uvue", ".uts"]);
+const mobileRpcCalls = new Set();
+for (const file of appFiles) {
+  const rel = relative(MOBILE_DIR, file).replace(/\\/g, "/");
+  const src = readFileSync(file, "utf8");
+  if (!rel.startsWith("uni_modules/") && /utssdk\/interface\.uts/.test(src)) {
+    errors.push(`Direct utssdk/interface.uts import in ${rel} (must import @/uni_modules/<plugin>)`);
+  }
+  for (const m of src.matchAll(/\.rpc\(\s*['"]([a-z0-9_.]+)['"]/g)) {
+    mobileRpcCalls.add(m[1]);
+    if (!serverRpcMethods.has(m[1])) {
+      errors.push(`Mobile calls unknown RPC "${m[1]}" in ${rel} (not found in hub-server.mjs)`);
+    }
+  }
+}
+
+assert.ok(mobileRpcCalls.size >= 15, `Expected >= 15 RPC calls in mobile app, found ${mobileRpcCalls.size}`);
+
+// 5. Verify Xiaomi Vela Tier-2 wearable protocol fence
+const velaProto = join(ROOT, "apps", "wearable-vela", "common", "wrist-protocol.js");
+if (!existsSync(velaProto)) {
+  errors.push("Missing Xiaomi Vela wrist protocol: apps/wearable-vela/common/wrist-protocol.js");
+} else {
+  const vSrc = readFileSync(velaProto, "utf8");
+  if (!vSrc.includes("256") || !/rk\s*>=\s*2/.test(vSrc)) {
+    errors.push("Missing <=256B or rk>=2 safety fence in wearable-vela/common/wrist-protocol.js");
+  }
+}
+
+if (errors.length > 0) {
+  console.error("Mobile contract check FAILED:\n" + errors.map((e) => `  - ${e}`).join("\n"));
+  process.exit(1);
+}
+
+console.log(
+  `[check:mobile] OK — ${PLUGINS.length} UTS plugins x ${PLATFORMS.length} platforms verified, ` +
+  `${mobileRpcCalls.size} mobile RPC calls matched 100% against hub-server.mjs (${appFiles.length} files scanned).`,
+);

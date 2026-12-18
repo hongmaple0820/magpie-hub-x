@@ -1,0 +1,141 @@
+<template>
+  <view class="mh-card ask-card" :class="'rk-' + item.risk.rank">
+    <view class="ask-head">
+      <text class="ask-host">{{ item.host.toUpperCase() }}</text>
+      <text class="ask-risk" :class="'rk-pill-' + item.risk.rank">{{ riskLabel }}</text>
+    </view>
+    <text class="ask-reason">{{ item.reason }}</text>
+    <text v-if="item.arguments != null && item.arguments !== ''" class="ask-args">{{ item.arguments }}</text>
+
+    <view v-if="showFeedback" class="feedback-box">
+      <input v-model="feedbackText" class="feedback-input" placeholder="输入拒绝理由以纠偏 Agent（可选）" />
+    </view>
+
+    <view class="ask-actions">
+      <button class="btn-deny" @click="onDeny">{{ showFeedback ? '确认拒绝' : '拒绝' }}</button>
+      <button class="btn-allow" @click="onAllow">{{ item.risk.biometricRequired ? '核验并允许' : '允许一次' }}</button>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+import { computed, PropType, ref } from 'vue'
+import { InboxItem } from '../utils/protocol.uts'
+import { answerInboxAsk } from '../stores/hub.uts'
+import { requestBiometricConfirm } from '@/uni_modules/magpie-crypto-uts'
+import { triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
+
+const props = defineProps({
+  item: { type: Object as PropType<InboxItem>, required: true }
+})
+
+const showFeedback = ref(false)
+const feedbackText = ref('')
+
+const riskLabel = computed(() => {
+  const r = props.item.risk.rank
+  if (r >= 3) return 'CRITICAL 高危'
+  if (r === 2) return 'HIGH 风险'
+  if (r === 1) return 'CONFIRM 复核'
+  return 'LOW 低危'
+})
+
+function onAllow() {
+  if (props.item.risk.biometricRequired) {
+    triggerPetHaptic('heavy')
+    requestBiometricConfirm(`确认放行高危操作：${props.item.reason}`, (ok) => {
+      if (!ok) return
+      answerInboxAsk(props.item, 'allowed-once', '', true, (resOk, err) => {
+        if (!resOk) uni.showToast({ title: err, icon: 'none' })
+      })
+    })
+    return
+  }
+  triggerPetHaptic('medium')
+  answerInboxAsk(props.item, 'allowed-once', '', false, (resOk, err) => {
+    if (!resOk) uni.showToast({ title: err, icon: 'none' })
+  })
+}
+
+function onDeny() {
+  if (!showFeedback.value) {
+    showFeedback.value = true
+    return
+  }
+  triggerPetHaptic('light')
+  answerInboxAsk(props.item, 'rejected', feedbackText.value, false, (resOk, err) => {
+    if (!resOk) uni.showToast({ title: err, icon: 'none' })
+  })
+}
+</script>
+
+<style lang="scss" scoped>
+.ask-card.rk-3 {
+  border-color: rgba(239, 68, 68, 0.7);
+}
+.ask-head {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.ask-host {
+  color: #5ea2ff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.ask-risk {
+  font-size: 11px;
+  font-weight: 700;
+  color: #22c55e;
+}
+.rk-pill-2, .rk-pill-3 {
+  color: #ef4444;
+}
+.rk-pill-1 {
+  color: #f59e0b;
+}
+.ask-reason {
+  color: #eef1f7;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.ask-args {
+  background-color: #141518;
+  color: #8b93a5;
+  font-size: 11px;
+  padding: 8px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+.feedback-input {
+  background-color: #141518;
+  color: #eef1f7;
+  border-radius: 8px;
+  padding: 8px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.ask-actions {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+}
+.btn-deny {
+  background-color: rgba(239, 68, 68, 0.16);
+  color: #ef4444;
+  font-size: 12px;
+  border-radius: 8px;
+  padding: 0 14px;
+  margin-right: 8px;
+}
+.btn-allow {
+  background-color: #5ea2ff;
+  color: #0b0c0e;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 14px;
+}
+</style>

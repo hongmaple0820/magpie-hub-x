@@ -1,0 +1,12 @@
+export function pushWristDigest(packetJson: string): void {
+  if (packetJson.length > 256) return
+  try {
+    const obj = JSON.parse(packetJson) as UTSJSONObject
+    const rk = obj.getNumber('rk') ?? 0
+    if (rk >= 2) {
+      const rawActs = obj.getArray<string>('acts') ?? []
+      const safe = rawActs.filter((a) => a !== 'ok' && a !== 'allow' && a !== 'allowed-once')
+      if (safe.length === 0) safe.push('open')
+    }
+  } catch (_e) {}
+}

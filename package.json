@@ -1,0 +1,23 @@
+{
+  "name": "magpie-hub-x",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "鹊枢 X (Magpie Hub X) — 跨端多 Agent 实时指挥中枢 (uni-app x + 微信小程序 + E2EE 穿透中继 + 多 Bot 群聊协作 + 灵动岛/桌宠/穿戴)",
+  "author": "鸿枫 / hongmaple <2496155694@qq.com> (https://scale-os.hongmaple.top/)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "services/*"
+  ],
+  "scripts": {
+    "test": "node --test packages/protocol/test/*.test.mjs packages/relay-server/test/*.test.mjs services/magpie-hubd/test/*.test.mjs",
+    "check:mobile": "node scripts/check-mobile.mjs",
+    "hub:start": "node services/magpie-hubd/src/cli.mjs start",
+    "hub:pair": "node services/magpie-hubd/src/cli.mjs pair",
+    "relay:start": "node packages/relay-server/src/bin.mjs"
+  }
+}

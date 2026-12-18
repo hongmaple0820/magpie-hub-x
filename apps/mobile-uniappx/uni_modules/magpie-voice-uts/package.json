@@ -1,0 +1,9 @@
+{
+  "id": "magpie-voice-uts",
+  "displayName": "Magpie Tri-Track Voice UTS",
+  "version": "0.1.0",
+  "description": "L0/L1/L2 三轨语音采集、speakable 代码过滤与低延迟语音合成",
+  "uni_modules": {
+    "is_uniappx": true
+  }
+}

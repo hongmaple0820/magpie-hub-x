@@ -1,0 +1,9 @@
+{
+  "id": "magpie-island-uts",
+  "displayName": "Magpie Dynamic Island & Live View UTS",
+  "version": "0.1.0",
+  "description": "iOS ActivityKit 灵动岛 / Android Live Updates / 鸿蒙 Live View Kit / 微信页内胶囊",
+  "uni_modules": {
+    "is_uniappx": true
+  }
+}

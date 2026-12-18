@@ -1,0 +1,6 @@
+import { InboxItem } from '../../../utils/protocol.uts'
+
+export interface IMagpiePushModule {
+  startKeepaliveService(): void
+  postApprovalNotification(item: InboxItem): void
+}

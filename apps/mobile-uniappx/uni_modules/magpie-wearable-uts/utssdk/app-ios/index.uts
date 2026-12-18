@@ -1,0 +1,27 @@
+import { WatchConnectivity } from 'WatchConnectivity'
+import { Data } from 'Foundation'
+
+export function pushWristDigest(packetJson: string): void {
+  const rawData = packetJson.data(using: .utf8)
+  if (rawData == null || rawData.count > 256) return
+  if (let obj = try? JSONSerialization.jsonObject(with: rawData) as? [String: Any]) {
+    var safe = obj
+    const rk = (obj['rk'] as? Int) ?? 0
+    if (rk >= 2) {
+      // 安全围栏：rk >= 2 物理剔除 ok/allow
+      const acts = (obj['acts'] as? [String]) ?? []
+      const filtered = acts.filter { $0 != 'ok' && $0 != 'allow' && $0 != 'allowed-once' }
+      safe['acts'] = filtered.isEmpty ? ['open'] : filtered
+    }
+    if (!WCSession.isSupported()) return
+    const session = WCSession.default
+    if (session.activationState != .activated) {
+      session.activate()
+    }
+    if (session.isReachable) {
+      session.sendMessage(safe, replyHandler: nil, errorHandler: nil)
+    } else {
+      _ = try? session.updateApplicationContext(safe)
+    }
+  }
+}

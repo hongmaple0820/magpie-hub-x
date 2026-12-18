@@ -1,0 +1,66 @@
+import Notification from 'android.app.Notification'
+import NotificationChannel from 'android.app.NotificationChannel'
+import NotificationManager from 'android.app.NotificationManager'
+import PendingIntent from 'android.app.PendingIntent'
+import Context from 'android.content.Context'
+import Intent from 'android.content.Intent'
+import Build from 'android.os.Build'
+import { InboxItem } from '../../../utils/protocol.uts'
+
+const CH_APPROVAL = 'magpie_approvals'
+
+export function startKeepaliveService(): void {
+  // Android remoteMessaging 保活信道标记（随前台实况胶囊共同维持）
+}
+
+export function postApprovalNotification(item: InboxItem): void {
+  if (item.id == '') return
+  const ctx = UTSAndroid.getAppContext()
+  if (ctx == null) return
+  const mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+  if (mgr == null) return
+
+  if (Build.VERSION.SDK_INT >= 26) {
+    const ch = new NotificationChannel(CH_APPROVAL, '鹊枢审批请求', NotificationManager.IMPORTANCE_HIGH)
+    mgr.createNotificationChannel(ch)
+  }
+
+  const builder = Build.VERSION.SDK_INT >= 26
+    ? new Notification.Builder(ctx, CH_APPROVAL)
+    : new Notification.Builder(ctx)
+
+  const launchIntent = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName())
+  if (launchIntent != null) {
+    launchIntent.putExtra('magpie_ask_id', item.ref)
+    const openPi = PendingIntent.getActivity(
+      ctx,
+      item.id.hashCode(),
+      launchIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE,
+    )
+    builder.setContentIntent(openPi)
+  }
+
+  // 安全硬围栏：仅低危 (rank === 0) 可在通知栏挂「允许一次」；中高/高危 (rank >= 2) 物理剔除允许键，必须进 App 核验
+  const riskTag = item.risk.rank >= 2 ? '⛔ 高危需进 App 核验' : (item.risk.rank == 1 ? '⚠ 复核' : '⚡ 低危')
+  builder
+    .setSmallIcon(ctx.getApplicationInfo().icon)
+    .setContentTitle(`${riskTag} · ${item.host}`.slice(0, 36))
+    .setContentText(item.reason.slice(0, 80))
+    .setAutoCancel(true)
+
+  if (item.risk.rank == 0 && launchIntent != null) {
+    const allowIntent = new Intent(launchIntent)
+    allowIntent.putExtra('magpie_quick_action', 'allowed-once')
+    allowIntent.putExtra('magpie_ask_id', item.ref)
+    const allowPi = PendingIntent.getActivity(
+      ctx,
+      item.id.hashCode() + 1,
+      allowIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE,
+    )
+    builder.addAction(new Notification.Action.Builder(null, '允许一次', allowPi).build())
+  }
+
+  mgr.notify(item.id.hashCode(), builder.build())
+}

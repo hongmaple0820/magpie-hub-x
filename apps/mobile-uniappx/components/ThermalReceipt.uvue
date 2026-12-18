@@ -1,0 +1,75 @@
+<template>
+  <view class="receipt-sheet">
+    <view class="receipt-head">
+      <text class="receipt-title">MAGPIE HUB · 算力交接小票</text>
+      <text class="receipt-sub tabular-nums">{{ hostName }} · {{ sessionsCount }} 会话</text>
+    </view>
+    <view class="receipt-divider"></view>
+    <view class="receipt-row">
+      <text class="rk">活跃运行中</text>
+      <text class="rv tabular-nums">{{ runningCount }}</text>
+    </view>
+    <view class="receipt-row">
+      <text class="rk">待审批事项</text>
+      <text class="rv tabular-nums">{{ pendingCount }}</text>
+    </view>
+    <view class="receipt-row">
+      <text class="rk">协议加密</text>
+      <text class="rv">X25519 + ChaCha20-Poly1305</text>
+    </view>
+    <view class="receipt-divider"></view>
+    <text class="receipt-foot">鹊枢 X · 鸿枫 (hongmaple)</text>
+  </view>
+</template>
+
+<script setup lang="uts">
+defineProps({
+  hostName: { type: String, default: '未连接' },
+  sessionsCount: { type: Number, default: 0 },
+  runningCount: { type: Number, default: 0 },
+  pendingCount: { type: Number, default: 0 }
+})
+</script>
+
+<style lang="scss" scoped>
+.receipt-sheet {
+  background-color: #f4f5f8;
+  color: #181a20;
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.receipt-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #141518;
+}
+.receipt-sub {
+  font-size: 11px;
+  color: #6b7280;
+}
+.receipt-divider {
+  border-bottom: 1px dashed rgba(20, 21, 24, 0.22);
+  margin: 8px 0;
+}
+.receipt-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.rk {
+  font-size: 12px;
+  color: #4b5563;
+}
+.rv {
+  font-size: 12px;
+  font-weight: 700;
+  color: #141518;
+}
+.receipt-foot {
+  font-size: 11px;
+  color: #6b7280;
+  text-align: center;
+}
+</style>

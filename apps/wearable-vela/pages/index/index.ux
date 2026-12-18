@@ -1,0 +1,69 @@
+<template>
+  <div class="watch-root">
+    <text class="top-badge">鹊枢腕端 · {{ packet.ag }}</text>
+    <text class="status-pill">{{ packet.t === 'idle' ? '全部平稳' : (packet.rk >= 2 ? '⛔ 高危待手机核验' : '⚡ 待确认') }}</text>
+    <text class="summary">{{ packet.s || '等待手机端同步 Magpie Wrist Packet' }}</text>
+
+    <div if="{{ packet.t === 'ask' && packet.allowOnWrist }}" class="act-row">
+      <input class="btn allow" type="button" value="允许" onclick="reply('ok')" />
+      <input class="btn deny" type="button" value="拒绝" onclick="reply('no')" />
+    </div>
+
+    <div if="{{ packet.t === 'ask' && !packet.allowOnWrist }}" class="act-col">
+      <text class="fence-hint">高危操作已在腕端物理锁定允许键，请使用手机生物识别审批</text>
+      <input class="btn deny" type="button" value="腕上直接拒绝" onclick="reply('no')" />
+    </div>
+  </div>
+</template>
+
+<script>
+import vibrator from '@system.vibrator'
+import { buildReplyPayload, parseWristPacket, vibrationPatternForRisk } from '../../common/wrist-protocol.js'
+
+export default {
+  private: {
+    packet: { t: 'idle', id: '0', ag: 'hub', rk: 0, s: '已连接手机中枢', acts: [], allowOnWrist: false }
+  },
+  onInit() {
+    this.applyIncoming('{"t":"idle","id":"0","ag":"hub","rk":0,"s":"等待手机端推送摘要","acts":[]}')
+  },
+  applyIncoming(raw) {
+    try {
+      const parsed = parseWristPacket(raw)
+      this.packet = parsed
+      if (parsed.t === 'ask') {
+        const pat = vibrationPatternForRisk(parsed.rk)
+        vibrator.vibrate({ mode: pat.mode })
+      }
+    } catch (_e) {}
+  },
+  reply(action) {
+    try {
+      const payload = buildReplyPayload({ id: this.packet.id, action, rk: this.packet.rk })
+      this.packet.s = `已回传: ${payload.value}`
+      this.packet.t = 'idle'
+    } catch (_e) {
+      this.packet.s = '安全围栏已拦截：高危禁止腕上放行'
+    }
+  }
+}
+</script>
+
+<style>
+.watch-root {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: #0b0c0e;
+  padding: 24px;
+}
+.top-badge { font-size: 24px; color: #5ea2ff; font-weight: bold; }
+.status-pill { font-size: 22px; color: #f59e0b; margin-top: 8px; }
+.summary { font-size: 24px; color: #eef1f7; text-align: center; margin-top: 12px; }
+.act-row { flex-direction: row; margin-top: 18px; }
+.act-col { flex-direction: column; align-items: center; margin-top: 14px; }
+.fence-hint { font-size: 18px; color: #ef4444; text-align: center; margin-bottom: 10px; }
+.btn { width: 130px; height: 56px; border-radius: 28px; font-size: 22px; margin: 6px; }
+.allow { background-color: #22c55e; color: #0b0c0e; }
+.deny { background-color: #ef4444; color: #ffffff; }
+</style>

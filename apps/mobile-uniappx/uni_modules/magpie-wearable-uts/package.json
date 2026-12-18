@@ -1,0 +1,9 @@
+{
+  "id": "magpie-wearable-uts",
+  "displayName": "Magpie Wearable Digest UTS",
+  "version": "0.1.0",
+  "description": "智能手环 Tier-1 富通知短摘要与 Tier-2 <=256B Wrist Packet 协同",
+  "uni_modules": {
+    "is_uniappx": true
+  }
+}

@@ -1,0 +1,284 @@
+<template>
+  <view class="room-wrap">
+    <view class="room-hdr">
+      <text class="room-title">{{ groupName }}</text>
+      <view class="room-hdr-acts">
+        <button class="sm-btn" @click="reloadRoom">刷新</button>
+        <button class="sm-btn" @click="openWorkspace">工作区/Diff</button>
+      </view>
+    </view>
+
+    <scroll-view class="msg-scroll" scroll-y="true">
+      <view v-if="messages.length === 0 && roomStreams.length === 0" class="empty-tip">
+        暂无消息，输入需求或点击下方 @Bot 并发派活
+      </view>
+
+      <view v-for="m in messages" :key="m.id" class="msg-item" :class="m.senderKind">
+        <view class="msg-top">
+          <text class="msg-sender">{{ m.senderId }} · {{ m.mode }}</text>
+          <text class="msg-time tabular-nums">{{ formatTs(m.createdAt) }}</text>
+        </view>
+        <text class="msg-text">{{ m.text }}</text>
+      </view>
+
+      <!-- 实时流式 Bot 输出卡片 -->
+      <view v-for="st in roomStreams" :key="st.sessionKey" class="msg-item stream-card">
+        <view class="msg-top">
+          <text class="msg-sender">{{ st.botId || 'Bot' }} · {{ st.status === 'running' ? '正在思考输出…' : st.status }}</text>
+          <view v-if="st.status === 'running'" class="stream-acts">
+            <text class="act-pill warn" @click="onCancelStream(st.sessionKey, st.turnToken)">围栏停止</text>
+          </view>
+        </view>
+        <view v-if="st.tools.length > 0" class="tools-row">
+          <text v-for="t in st.tools" :key="t" class="tool-chip">🔧 {{ t }}</text>
+        </view>
+        <text class="msg-text">{{ st.text !== '' ? st.text : '已接入执行流，等待首字回传…' }}</text>
+      </view>
+    </scroll-view>
+
+    <!-- 脚踩输入框上沿的移动端小鹊 Perch 站位（弹出层展开时自动让位） -->
+    <PipPet :hidden-overlay="showMentionMenu || showSlashMenu" />
+
+    <view v-if="showMentionMenu" class="mention-sheet">
+      <text class="mention-opt" @click="pickMention('all')">@all · 并行唤醒本群所有成员</text>
+      <text v-for="m in members" :key="m.id" class="mention-opt" @click="pickMention(m.name)">@{{ m.name }} ({{ m.engine }} / {{ m.modelId }})</text>
+    </view>
+
+    <view v-if="showSlashMenu" class="mention-sheet">
+      <text class="mention-opt" @click="runSlash('/diff')">/diff · 打开当前工作区 Git Diff 审查</text>
+      <text class="mention-opt" @click="runSlash('/checkpoint')">/checkpoint · 保存零污染隐藏检查点</text>
+      <text class="mention-opt" @click="runSlash('/cancel')">/cancel · 围栏中止所有运行中的 Bot</text>
+    </view>
+
+    <view class="composer">
+      <view class="tool-strip">
+        <text class="chip" @click="toggleMention">@Bot</text>
+        <text class="chip" @click="toggleSlash">/指令</text>
+        <text class="chip" @click="cycleModel">模型: {{ selectedModel }}</text>
+        <text class="chip" @click="pickUploadFile">{{ uploading ? '上传中…' : '📎 分块上传' }}</text>
+        <text class="chip" @click="triggerVoiceInput">🎙️ 语音</text>
+      </view>
+      <view class="input-row">
+        <input v-model="draft" class="msg-input" placeholder="输入指令或 @Bot 并行派活..." />
+        <button class="send-btn" @click="sendMessage">发送</button>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+import { computed, ref } from 'vue'
+import { cancelActiveStream, hubStore, loadGroupMessages } from '../../stores/hub.uts'
+import { connections } from '../../utils/transport.uts'
+import PipPet from '../../components/PipPet.uvue'
+
+const draft = ref('')
+const showMentionMenu = ref(false)
+const showSlashMenu = ref(false)
+const selectedModel = ref('cli-default')
+const uploading = ref(false)
+
+onLoad((options) => {
+  const gid = (options['groupId'] as string) ?? ''
+  if (gid !== '') {
+    hubStore.activeGroupId = gid
+  }
+  if (hubStore.activeGroupId !== '') {
+    loadGroupMessages(hubStore.activeGroupId)
+  }
+})
+
+const currentGroup = computed(() => hubStore.groups.find((g) => g.id === hubStore.activeGroupId))
+const groupName = computed(() => currentGroup.value?.name ?? '项目协作室')
+const members = computed(() => currentGroup.value?.members ?? [])
+const messages = computed(() => hubStore.roomMessages)
+const roomStreams = computed(() => hubStore.activeStreams.filter((s) => s.groupId === hubStore.activeGroupId && (s.status === 'running' || s.text !== '')))
+
+function reloadRoom() {
+  if (hubStore.activeGroupId !== '') loadGroupMessages(hubStore.activeGroupId)
+}
+
+function formatTs(ts: number): string {
+  const d = new Date(ts)
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  return `${hh}:${mm}`
+}
+
+function toggleMention() {
+  showSlashMenu.value = false
+  showMentionMenu.value = !showMentionMenu.value
+}
+
+function toggleSlash() {
+  showMentionMenu.value = false
+  showSlashMenu.value = !showSlashMenu.value
+}
+
+function pickMention(name: string) {
+  draft.value = `${draft.value} @${name} `.trimStart()
+  showMentionMenu.value = false
+}
+
+function runSlash(cmd: string) {
+  showSlashMenu.value = false
+  if (cmd === '/diff') {
+    openWorkspace()
+    return
+  }
+  if (cmd === '/cancel') {
+    roomStreams.value.forEach((s) => {
+      if (s.status === 'running') cancelActiveStream(s.sessionKey, s.turnToken)
+    })
+    return
+  }
+  if (cmd === '/checkpoint') {
+    const conn = connections.get(hubStore.activeHostId)
+    if (conn == null || currentGroup.value == null) return
+    conn.rpc('workspaces.checkpoint.create', {
+      root: currentGroup.value.workspacePath,
+      sessionId: currentGroup.value.id,
+      seq: Date.now(),
+    } as UTSJSONObject, (ok, _r, err) => {
+      uni.showToast({ title: ok ? '已保存隐藏检查点' : err, icon: 'none' })
+    })
+  }
+}
+
+function cycleModel() {
+  const models = ['cli-default', 'claude-sonnet-4-6', 'gpt-5.3-codex', 'gemini-3-pro']
+  const nextIdx = (models.indexOf(selectedModel.value) + 1) % models.length
+  selectedModel.value = models[nextIdx]
+}
+
+function pickUploadFile() {
+  if (uploading.value || currentGroup.value == null) return
+  const root = currentGroup.value.workspacePath
+  const conn = connections.get(hubStore.activeHostId)
+  if (conn == null) return
+
+  uni.chooseImage({
+    count: 1,
+    success: (res) => {
+      const path = res.tempFilePaths[0]
+      if (path == null || path === '') return
+      const filename = path.split('/').pop() ?? `upload_${Date.now()}.png`
+      const fs = uni.getFileSystemManager()
+      fs.readFile({
+        filePath: path,
+        encoding: 'base64',
+        success: (readRes) => {
+          const fullB64 = readRes.data as string
+          uploadB64InChunks(conn, root, filename, fullB64)
+        },
+        fail: () => {
+          uni.showToast({ title: '读取本地图片失败', icon: 'none' })
+        }
+      })
+    }
+  })
+}
+
+function uploadB64InChunks(conn: any, root: string, filename: string, fullB64: string) {
+  uploading.value = true
+  // 每次按 256KB base64 切片（对应约 192KB 二进制，远低于 512 KiB 单块上限且保证对齐）
+  const chunkChars = 256 * 1024
+  const uploadId = 'up_' + Date.now().toString(36)
+  let pos = 0
+  let byteOffset = 0
+
+  const sendNext = () => {
+    const slice = fullB64.slice(pos, pos + chunkChars)
+    const isDone = pos + chunkChars >= fullB64.length
+    conn.rpc('workspaces.upload', {
+      root,
+      uploadId,
+      filename,
+      offset: byteOffset,
+      dataBase64: slice,
+      done: isDone,
+    } as UTSJSONObject, (ok, res, err) => {
+      if (!ok) {
+        uploading.value = false
+        uni.showToast({ title: err || '上传失败', icon: 'none' })
+        return
+      }
+      if (isDone) {
+        uploading.value = false
+        const relPath = res?.getString('path') ?? `.magpie-uploads/${filename}`
+        draft.value = `${draft.value} [附件: ${relPath}]`.trimStart()
+        uni.showToast({ title: `已上传 ${relPath}`, icon: 'none' })
+      } else {
+        pos += chunkChars
+        byteOffset = res?.getNumber('nextOffset') ?? byteOffset
+        sendNext()
+      }
+    })
+  }
+  sendNext()
+}
+
+function triggerVoiceInput() {
+  uni.navigateTo({ url: '/pages/voice/call' })
+}
+
+function openWorkspace() {
+  uni.navigateTo({ url: '/pages/workspace/index' })
+}
+
+function onCancelStream(sessionKey: string, turnToken: string) {
+  cancelActiveStream(sessionKey, turnToken)
+}
+
+function sendMessage() {
+  const text = draft.value.trim()
+  if (text === '' || currentGroup.value == null) return
+  const conn = connections.get(hubStore.activeHostId)
+  if (conn == null) return
+  conn.rpc('groups.post', {
+    groupId: currentGroup.value.id,
+    senderKind: 'user',
+    senderId: 'owner',
+    mode: 'invite',
+    dispatch: true,
+    text
+  } as UTSJSONObject, (ok, _res, err) => {
+    if (ok) {
+      draft.value = ''
+      loadGroupMessages(currentGroup.value!.id)
+    } else {
+      uni.showToast({ title: err, icon: 'none' })
+    }
+  })
+}
+</script>
+
+<style lang="scss" scoped>
+.room-wrap { display: flex; flex-direction: column; height: 100%; padding-top: 44px; }
+.room-hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.room-title { font-size: 16px; font-weight: 700; color: #eef1f7; }
+.room-hdr-acts { display: flex; flex-direction: row; }
+.sm-btn { background-color: #24262d; color: #eef1f7; font-size: 11px; border-radius: 8px; padding: 0 10px; margin-left: 6px; }
+.msg-scroll { flex: 1; padding: 12px 16px; }
+.empty-tip { text-align: center; color: #8b93a5; font-size: 12px; margin-top: 32px; }
+.msg-item { background-color: #1c1d22; border-radius: 12px; padding: 10px; margin-bottom: 8px; }
+.msg-item.user { border-left: 3px solid #5ea2ff; }
+.msg-item.bot { border-left: 3px solid #22c55e; }
+.stream-card { border: 1px solid rgba(94, 162, 255, 0.4); }
+.msg-top { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.msg-sender { font-size: 11px; color: #5ea2ff; font-weight: 700; }
+.msg-time { font-size: 10px; color: #8b93a5; }
+.msg-text { font-size: 13px; color: #eef1f7; }
+.stream-acts { display: flex; flex-direction: row; }
+.act-pill.warn { font-size: 10px; color: #ef4444; background-color: rgba(239,68,68,0.16); padding: 2px 8px; border-radius: 999px; }
+.tools-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 4px; }
+.tool-chip { font-size: 10px; color: #f59e0b; background-color: #24262d; padding: 2px 6px; border-radius: 6px; margin-right: 4px; }
+.mention-sheet { background-color: #24262d; padding: 8px 16px; border-top: 1px solid rgba(255,255,255,0.08); }
+.mention-opt { display: block; color: #eef1f7; padding: 6px 0; font-size: 12px; }
+.composer { background-color: #1c1d22; border-top: 1px solid rgba(255,255,255,0.08); padding: 8px 12px 16px; }
+.tool-strip { display: flex; flex-direction: row; margin-bottom: 8px; flex-wrap: wrap; }
+.chip { background-color: #24262d; color: #8b93a5; font-size: 11px; padding: 4px 8px; border-radius: 999px; margin-right: 6px; margin-bottom: 4px; }
+.input-row { display: flex; flex-direction: row; align-items: center; }
+.msg-input { flex: 1; background-color: #141518; color: #eef1f7; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin-right: 8px; }
+.send-btn { background-color: #5ea2ff; color: #0b0c0e; font-size: 13px; font-weight: 700; border-radius: 10px; padding: 0 16px; }
+</style>

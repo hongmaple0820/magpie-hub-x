@@ -1,0 +1,48 @@
+{
+  "name": "Magpie Hub X",
+  "appid": "__UNI__MAGPIEHUBX",
+  "description": "鹊枢 X — 跨端多 Agent 实时指挥中枢 (HUD + 灵动岛 + 桌宠小鹊 + 多 Bot 群聊 + 手环)",
+  "versionName": "0.1.0",
+  "versionCode": "100",
+  "uni-app-x": {},
+  "app": {
+    "distribute": {
+      "android": {
+        "permissions": [
+          "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+          "<uses-permission android:name=\"android.permission.CAMERA\"/>",
+          "<uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>",
+          "<uses-permission android:name=\"android.permission.VIBRATE\"/>",
+          "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>",
+          "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING\"/>",
+          "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
+          "<uses-permission android:name=\"android.permission.USE_BIOMETRIC\"/>",
+          "<uses-permission android:name=\"android.permission.BLUETOOTH_CONNECT\"/>",
+          "<uses-permission android:name=\"android.permission.BLUETOOTH_SCAN\"/>"
+        ]
+      },
+      "ios": {
+        "plist": {
+          "NSSupportsLiveActivities": true,
+          "NSMicrophoneUsageDescription": "用于语音指令与实时语音操控电脑 Agent",
+          "NSCameraUsageDescription": "用于扫描主机配对二维码及上传工作区图片",
+          "NSFaceIDUsageDescription": "用于高危命令审批前进行生物识别确认"
+        },
+        "UIBackgroundModes": ["audio", "remote-notification"]
+      },
+      "harmony": {
+        "distribute": {}
+      }
+    }
+  },
+  "mp-weixin": {
+    "appid": "",
+    "setting": {
+      "urlCheck": true,
+      "es6": true,
+      "minified": true
+    },
+    "usingComponents": true,
+    "requiredPrivateInfos": []
+  }
+}

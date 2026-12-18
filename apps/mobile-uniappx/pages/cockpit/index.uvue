@@ -1,0 +1,173 @@
+<template>
+  <view class="page-wrap">
+    <!-- 顶部多主机胶囊栏 + 灵动岛预览 -->
+    <view class="top-bar">
+      <view class="host-pill" @click="goPair">
+        <text class="host-name">{{ activeHostLabel }}</text>
+        <text class="host-meta tabular-nums">{{ activeHostMeta }}</text>
+      </view>
+      <button class="voice-btn" @click="goVoiceCall">语音中枢</button>
+    </view>
+
+    <MiniIsland />
+
+    <scroll-view class="scroll-body" scroll-y="true">
+      <!-- 未配对引导卡（零假数据原则：绝不编造假会话/假额度） -->
+      <view v-if="hosts.length === 0" class="mh-card onboard">
+        <text class="onboard-title">扫码绑定你的第一台电脑主机</text>
+        <text class="onboard-desc">通过 E2EE 端到端加密穿透连接，远程审批 Claude Code / Codex / Gemini，管理多 Bot 群聊与工作区。</text>
+        <button class="primary-btn" @click="goPair">立即扫码配对</button>
+      </view>
+
+      <!-- 需要你（Needs You）审批与异常处置流 -->
+      <view v-if="inbox.length > 0" class="section">
+        <text class="sec-title tabular-nums">需要你处理 ({{ inbox.length }})</text>
+        <AskCard v-for="it in inbox" :key="it.id" :item="it" />
+      </view>
+
+      <!-- KPI 矩阵 -->
+      <view class="kpi-grid">
+        <view class="mh-card kpi-item">
+          <text class="kpi-k">在跑会话</text>
+          <text class="kpi-v tabular-nums">{{ runningCount }}</text>
+        </view>
+        <view class="mh-card kpi-item">
+          <text class="kpi-k">纳管主机</text>
+          <text class="kpi-v tabular-nums">{{ hosts.length }}</text>
+        </view>
+        <view class="mh-card kpi-item">
+          <text class="kpi-k">项目群聊</text>
+          <text class="kpi-v tabular-nums">{{ groups.length }}</text>
+        </view>
+      </view>
+
+      <!-- 算力交接热敏小票 -->
+      <ThermalReceipt
+        :host-name="activeHostLabel"
+        :sessions-count="sessions.length"
+        :running-count="runningCount"
+        :pending-count="inbox.length"
+      />
+    </scroll-view>
+  </view>
+</template>
+
+<script setup lang="uts">
+import { computed } from 'vue'
+import { hubStore } from '../../stores/hub.uts'
+import MiniIsland from '../../components/MiniIsland.uvue'
+import AskCard from '../../components/AskCard.uvue'
+import ThermalReceipt from '../../components/ThermalReceipt.uvue'
+
+const hosts = computed(() => hubStore.hosts)
+const inbox = computed(() => hubStore.inbox)
+const sessions = computed(() => hubStore.sessions)
+const groups = computed(() => hubStore.groups)
+const runningCount = computed(() => hubStore.sessions.filter((s) => s.state === 'running').length)
+
+const activeHostLabel = computed(() => {
+  const h = hubStore.hosts.find((x) => x.hostId === hubStore.activeHostId)
+  return h != null ? h.hostName : '未配对主机'
+})
+
+const activeHostMeta = computed(() => {
+  const h = hubStore.hosts.find((x) => x.hostId === hubStore.activeHostId)
+  if (h == null) return '点击扫码'
+  return h.online ? `${h.activeTrack} · ${h.latencyMs}ms` : '离线'
+})
+
+function goPair() {
+  uni.navigateTo({ url: '/pages/pair/index' })
+}
+
+function goVoiceCall() {
+  uni.navigateTo({ url: '/pages/voice/call' })
+}
+</script>
+
+<style lang="scss" scoped>
+.page-wrap {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-top: 44px;
+}
+.top-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+}
+.host-pill {
+  background-color: #1c1d22;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 6px 12px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.host-name {
+  color: #eef1f7;
+  font-size: 13px;
+  font-weight: 700;
+  margin-right: 8px;
+}
+.host-meta {
+  color: #22c55e;
+  font-size: 11px;
+}
+.voice-btn {
+  background-color: rgba(94, 162, 255, 0.16);
+  color: #5ea2ff;
+  font-size: 12px;
+  border-radius: 999px;
+  padding: 0 12px;
+}
+.scroll-body {
+  flex: 1;
+  padding: 12px 16px;
+}
+.onboard-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #eef1f7;
+  margin-bottom: 6px;
+}
+.onboard-desc {
+  font-size: 12px;
+  color: #8b93a5;
+  margin-bottom: 12px;
+}
+.primary-btn {
+  background-color: #5ea2ff;
+  color: #0b0c0e;
+  font-weight: 700;
+  border-radius: 10px;
+}
+.sec-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f59e0b;
+  margin-bottom: 8px;
+}
+.kpi-grid {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+}
+.kpi-item {
+  width: 31%;
+}
+.kpi-k {
+  font-size: 11px;
+  color: #8b93a5;
+}
+.kpi-v {
+  font-size: 20px;
+  font-weight: 800;
+  color: #eef1f7;
+  margin-top: 4px;
+}
+</style>

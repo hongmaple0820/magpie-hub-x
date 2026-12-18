@@ -1,0 +1,13 @@
+services:
+  magpie-relay:
+    build:
+      context: ../../..
+      dockerfile: packages/relay-server/docker/Dockerfile
+    container_name: magpie-hub-relay
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8787
+      - RELAY_MAX_SOCKETS=1024

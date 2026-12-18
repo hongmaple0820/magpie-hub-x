@@ -1,0 +1,329 @@
+import Base64 from 'android.util.Base64'
+import ByteBuffer from 'java.nio.ByteBuffer'
+import ByteOrder from 'java.nio.ByteOrder'
+import StandardCharsets from 'java.nio.charset.StandardCharsets'
+import MessageDigest from 'java.security.MessageDigest'
+import SecureRandom from 'java.security.SecureRandom'
+import Cipher from 'javax.crypto.Cipher'
+import Mac from 'javax.crypto.Mac'
+import IvParameterSpec from 'javax.crypto.spec.IvParameterSpec'
+import SecretKeySpec from 'javax.crypto.spec.SecretKeySpec'
+import { ClientIdentity } from '../interface.uts'
+
+export type { ClientIdentity }
+
+const B64_FLAGS = Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING
+const secureRng = new SecureRandom()
+const ephPrivByPub = new Map<string, ByteArray>()
+
+class AndroidSession {
+  sendKey: ByteArray
+  recvKey: ByteArray
+  sendSeq: number = 0
+  recvSeq: number = 0
+  constructor(sendKey: ByteArray, recvKey: ByteArray) {
+    this.sendKey = sendKey
+    this.recvKey = recvKey
+  }
+}
+
+const sessions = new Map<string, AndroidSession>()
+
+function toB64Url(bytes: ByteArray): string {
+  return Base64.encodeToString(bytes, B64_FLAGS)
+}
+
+function fromB64Url(str: string): ByteArray {
+  return Base64.decode(str, Base64.URL_SAFE | Base64.NO_WRAP)
+}
+
+function sha256(bytes: ByteArray): ByteArray {
+  const md = MessageDigest.getInstance('SHA-256')
+  return md.digest(bytes)
+}
+
+function hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
+  const mac = Mac.getInstance('HmacSHA256')
+  mac.init(new SecretKeySpec(key, 'HmacSHA256'))
+  return mac.doFinal(data)
+}
+
+function hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, outLen: number): ByteArray {
+  const prk = hmacSha256(salt.size > 0 ? salt : ByteArray(32), ikm)
+  const out = ByteArray(outLen)
+  let prev = ByteArray(0)
+  let offset = 0
+  let counter = 1
+  while (offset < outLen) {
+    const inp = ByteArray(prev.size + info.size + 1)
+    prev.copyInto(inp, 0)
+    info.copyInto(inp, prev.size)
+    inp[prev.size + info.size] = counter.toByte()
+    prev = hmacSha256(prk, inp)
+    const take = Math.min(prev.size, outLen - offset)
+    prev.copyInto(out, offset, 0, take)
+    offset += take
+    counter += 1
+  }
+  return out
+}
+
+// RFC 7748 X25519 Montgomery ladder (works uniformly across Android API 28..35)
+function gf(): DoubleArray { return DoubleArray(16) }
+function gfOne(): DoubleArray { const r = DoubleArray(16); r[0] = 1.0; return r }
+const GF_121665 = (() => { const r = DoubleArray(16); r[0] = 0xdb41.toDouble(); r[1] = 1.0; return r })()
+
+function car25519(o: DoubleArray): void {
+  for (let i = 0; i < 16; i++) {
+    o[i] += 65536.0
+    const c = Math.floor(o[i] / 65536.0)
+    const nextIdx = i < 15 ? i + 1 : 0
+    o[nextIdx] += (c - 1.0) + 37.0 * (c - 1.0) * (i == 15 ? 1.0 : 0.0)
+    o[i] -= c * 65536.0
+  }
+}
+
+function sel25519(p: DoubleArray, q: DoubleArray, b: Int): void {
+  const c = ((b - 1).inv()).toDouble()
+  const mask = (b - 1).inv()
+  for (let i = 0; i < 16; i++) {
+    const t = mask & (p[i].toInt() ^ q[i].toInt())
+    p[i] = (p[i].toInt() ^ t).toDouble()
+    q[i] = (q[i].toInt() ^ t).toDouble()
+  }
+}
+
+function fAdd(o: DoubleArray, a: DoubleArray, b: DoubleArray): void { for (let i = 0; i < 16; i++) o[i] = a[i] + b[i] }
+function fSub(o: DoubleArray, a: DoubleArray, b: DoubleArray): void { for (let i = 0; i < 16; i++) o[i] = a[i] - b[i] }
+function fMul(o: DoubleArray, a: DoubleArray, b: DoubleArray): void {
+  const t = DoubleArray(31)
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) t[i + j] += a[i] * b[j]
+  for (let i = 0; i < 15; i++) t[i] += 38.0 * t[i + 16]
+  for (let i = 0; i < 16; i++) o[i] = t[i]
+  car25519(o); car25519(o)
+}
+function fSq(o: DoubleArray, a: DoubleArray): void { fMul(o, a, a) }
+
+function inv25519(o: DoubleArray, inp: DoubleArray): void {
+  const c = gf()
+  for (let i = 0; i < 16; i++) c[i] = inp[i]
+  for (let a = 253; a >= 0; a--) {
+    fSq(c, c)
+    if (a != 2 && a != 4) fMul(c, c, inp)
+  }
+  for (let i = 0; i < 16; i++) o[i] = c[i]
+}
+
+function x25519(scalar: ByteArray, point: ByteArray): ByteArray {
+  const z = ByteArray(32)
+  scalar.copyInto(z, 0, 0, 32)
+  z[0] = (z[0].toInt() & 248).toByte()
+  z[31] = ((z[31].toInt() & 127) | 64).toByte()
+
+  const x = DoubleArray(16)
+  for (let i = 0; i < 16; i++) {
+    x[i] = ((point[2 * i].toInt() & 0xff) + ((point[2 * i + 1].toInt() & 0xff) << 8)).toDouble()
+  }
+  x[15] = (x[15].toInt() & 0x7fff).toDouble()
+
+  const a = gfOne(), b = gf(), c = gf(), d = gfOne(), e = gf(), f = gf()
+  for (let i = 0; i < 16; i++) b[i] = x[i]
+
+  for (let i = 254; i >= 0; i--) {
+    const r = ((z[i >>> 3].toInt() & 0xff) >>> (i & 7)) & 1
+    sel25519(a, b, r); sel25519(c, d, r)
+    fAdd(e, a, c); fSub(a, a, c); fAdd(c, b, d); fSub(b, b, d)
+    fSq(d, e); fSq(f, a); fMul(a, c, a); fMul(c, b, e)
+    fAdd(e, a, c); fSub(a, a, c); fSq(b, a); fSub(c, d, f)
+    fMul(a, c, GF_121665); fAdd(a, a, d); fMul(c, c, a); fMul(a, d, f); fMul(d, b, x); fSq(b, e)
+    sel25519(a, b, r); sel25519(c, d, r)
+  }
+
+  inv25519(c, c)
+  fMul(a, a, c)
+  car25519(a); car25519(a); car25519(a)
+  const m = IntArray(16)
+  const t = IntArray(16)
+  for (let i = 0; i < 16; i++) t[i] = a[i].toInt()
+  for (let j = 0; j < 2; j++) {
+    m[0] = t[0] - 0xffed
+    for (let i = 1; i < 15; i++) {
+      m[i] = t[i] - 0xffff - ((m[i - 1] >> 16) & 1)
+      m[i - 1] = m[i - 1] & 0xffff
+    }
+    m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1)
+    const carry = (m[15] >> 16) & 1
+    m[14] = m[14] & 0xffff
+    if (carry == 0) {
+      for (let i = 0; i < 16; i++) t[i] = m[i]
+    }
+  }
+  const out = ByteArray(32)
+  for (let i = 0; i < 16; i++) {
+    out[2 * i] = (t[i] & 0xff).toByte()
+    out[2 * i + 1] = (t[i] >> 8).toByte()
+  }
+  return out
+}
+
+const BASE9 = (() => { const b = ByteArray(32); b[0] = 9; return b })()
+
+function makeNonce12(seq: number): ByteArray {
+  const buf = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+  buf.putInt(0)
+  buf.putLong(seq.toLong())
+  return buf.array()
+}
+
+function makeAad9(dir: Byte, seq: number): ByteArray {
+  const buf = ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
+  buf.put(dir)
+  buf.putLong(seq.toLong())
+  return buf.array()
+}
+
+export function ensureClientIdentity(): ClientIdentity {
+  let deviceId = (uni.getStorageSync('magpie_device_id') as string) || ''
+  if (deviceId == '') {
+    deviceId = 'and_' + Date.now().toString(36)
+    uni.setStorageSync('magpie_device_id', deviceId)
+  }
+  let staticPrivB64 = (uni.getStorageSync('magpie_static_priv') as string) || ''
+  let staticPubB64 = (uni.getStorageSync('magpie_static_pub') as string) || ''
+  if (staticPrivB64 == '' || staticPubB64 == '') {
+    const priv = ByteArray(32)
+    secureRng.nextBytes(priv)
+    const pub = x25519(priv, BASE9)
+    staticPrivB64 = toB64Url(priv)
+    staticPubB64 = toB64Url(pub)
+    uni.setStorageSync('magpie_static_priv', staticPrivB64)
+    uni.setStorageSync('magpie_static_pub', staticPubB64)
+  }
+  const ephPubB64 = createEphemeralKey()
+  return { deviceId, staticPubB64, ephPubB64 }
+}
+
+export function createEphemeralKey(): string {
+  const ephPriv = ByteArray(32)
+  secureRng.nextBytes(ephPriv)
+  const ephPubB64 = toB64Url(x25519(ephPriv, BASE9))
+  ephPrivByPub.set(ephPubB64, ephPriv)
+  return ephPubB64
+}
+
+export function deriveChannelFromHandshake(
+  hostId: string,
+  hostStaticPub: string,
+  hostEphPub: string,
+  clientEphPub: string = '',
+): string {
+  const staticPrivB64 = (uni.getStorageSync('magpie_static_priv') as string) || ''
+  const staticPubB64 = (uni.getStorageSync('magpie_static_pub') as string) || ''
+  let keyPub = clientEphPub
+  if (keyPub == '' && ephPrivByPub.size > 0) {
+    keyPub = ephPrivByPub.keys.first()
+  }
+  const ephPriv = ephPrivByPub.get(keyPub)
+  if (ephPriv == null || staticPrivB64 == '') {
+    throw new Error('Missing Android E2EE handshake keys')
+  }
+  ephPrivByPub.delete(keyPub)
+
+  const hs = fromB64Url(hostStaticPub)
+  const he = fromB64Url(hostEphPub)
+  const cs = fromB64Url(staticPubB64)
+  const ce = fromB64Url(keyPub)
+  const staticPriv = fromB64Url(staticPrivB64)
+
+  const dh1 = x25519(ephPriv, hs)
+  const dh2 = x25519(staticPriv, hs)
+  const dh3 = x25519(ephPriv, he)
+
+  const prefix = 'magpie-hub-e2ee-v1|'.toByteArray(StandardCharsets.UTF_8)
+  const transcript = ByteArray(prefix.size + 128)
+  prefix.copyInto(transcript, 0)
+  cs.copyInto(transcript, prefix.size)
+  ce.copyInto(transcript, prefix.size + 32)
+  hs.copyInto(transcript, prefix.size + 64)
+  he.copyInto(transcript, prefix.size + 96)
+  const th = sha256(transcript)
+
+  const ikm = ByteArray(96)
+  dh1.copyInto(ikm, 0)
+  dh2.copyInto(ikm, 32)
+  dh3.copyInto(ikm, 64)
+
+  const sendKey = hkdfSha256(ikm, th, 'magpie-c2s'.toByteArray(StandardCharsets.UTF_8), 32)
+  const recvKey = hkdfSha256(ikm, th, 'magpie-s2c'.toByteArray(StandardCharsets.UTF_8), 32)
+  const sessionId = `sess_${hostId}_${Date.now().toString(36)}`
+  sessions.set(sessionId, new AndroidSession(sendKey, recvKey))
+  return sessionId
+}
+
+export function sealFrame(sessionId: string, plaintext: string): string {
+  const s = sessions.get(sessionId)
+  if (s == null) throw new Error('Unknown Android E2EE session')
+  const raw = plaintext.toByteArray(StandardCharsets.UTF_8)
+  const framed = ByteArray(1 + raw.size)
+  framed[0] = 0
+  raw.copyInto(framed, 1)
+
+  const seq = s.sendSeq
+  s.sendSeq += 1
+  const cipher = Cipher.getInstance('ChaCha20-Poly1305')
+  cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(s.sendKey, 'ChaCha20'), new IvParameterSpec(makeNonce12(seq)))
+  cipher.updateAAD(makeAad9(1, seq))
+  const sealed = cipher.doFinal(framed) // JCA outputs ciphertext || 16B tag
+
+  const ctLen = sealed.size - 16
+  const out = ByteArray(24 + ctLen)
+  const seqBuf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(seq.toLong()).array()
+  seqBuf.copyInto(out, 0)
+  sealed.copyInto(out, 8, ctLen, sealed.size) // 16B authTag
+  sealed.copyInto(out, 24, 0, ctLen) // ciphertext
+  return toB64Url(out)
+}
+
+export function openFrame(sessionId: string, wireText: string): string | null {
+  const s = sessions.get(sessionId)
+  if (s == null) return null
+  try {
+    const buf = fromB64Url(wireText)
+    if (buf.size < 25) return null
+    const seq = ByteBuffer.wrap(buf, 0, 8).order(ByteOrder.LITTLE_ENDIAN).getLong().toDouble()
+    if (seq != s.recvSeq) return null
+
+    const ctLen = buf.size - 24
+    const jcaInput = ByteArray(ctLen + 16)
+    buf.copyInto(jcaInput, 0, 24, buf.size) // ciphertext
+    buf.copyInto(jcaInput, ctLen, 8, 24) // tag
+
+    const cipher = Cipher.getInstance('ChaCha20-Poly1305')
+    cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(s.recvKey, 'ChaCha20'), new IvParameterSpec(makeNonce12(seq)))
+    cipher.updateAAD(makeAad9(2, seq))
+    const framed = cipher.doFinal(jcaInput)
+    s.recvSeq += 1
+    if (framed.size < 1 || framed[0].toInt() != 0) return null
+    return String(framed, 1, framed.size - 1, StandardCharsets.UTF_8)
+  } catch (_e) {
+    return null
+  }
+}
+
+export function requestBiometricConfirm(reason: string, cb: (verified: boolean) => void): void {
+  uni.startSoterAuthentication({
+    requestAuthModes: ['facial', 'fingerPrint'],
+    challenge: 'magpie_critical_approval_' + Date.now(),
+    authContent: reason,
+    success: () => cb(true),
+    fail: () => {
+      uni.showModal({
+        title: '高危指令核验',
+        content: reason,
+        confirmText: '确认放行',
+        success: (m) => cb(m.confirm),
+        fail: () => cb(false),
+      })
+    },
+  })
+}

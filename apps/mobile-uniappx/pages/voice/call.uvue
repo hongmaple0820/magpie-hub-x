@@ -1,0 +1,188 @@
+<template>
+  <view class="voice-wrap">
+    <view class="v-hdr">
+      <text class="v-title">鹊枢 · 三轨实时语音中枢</text>
+      <text class="v-sub">{{ statusText }}</text>
+      <view class="mode-row">
+        <text class="chip" :class="{ on: voiceMode === 'l0' }" @click="switchMode('l0')">L0 极速指令</text>
+        <text class="chip" :class="{ on: voiceMode === 'l2-cascaded' }" @click="switchMode('l2-cascaded')">L2 级联对话</text>
+        <text class="chip" :class="{ on: voiceMode === 'realtime' }" @click="switchMode('realtime')">L2 原生实时</text>
+      </view>
+      <view class="mode-row">
+        <text class="chip" :class="{ on: targetMode === 'auto' }" @click="targetMode = 'auto'">对象：默认 Agent</text>
+        <text class="chip" :class="{ on: targetMode === 'pip' }" @click="targetMode = 'pip'">对象：小鹊 Pip</text>
+      </view>
+    </view>
+
+    <view class="orb-ring" :class="{ active: listening }" @click="toggleListen">
+      <text class="orb-txt">{{ listening ? '正在聆听（点我打断）' : '点击说话' }}</text>
+    </view>
+
+    <view class="mh-card" style="width: 100%;">
+      <text class="k">最近播报回执 (Epoch #{{ epoch }})</text>
+      <text class="v">{{ lastSpoken !== '' ? lastSpoken : '支持“批准 / 拒绝 / 停止 / 查额度 / 谁在干活 / 记待办 xxx”，或直接与 Agent / 小鹊连续对话。' }}</text>
+      <text v-if="telemetryText !== ''" class="tele tabular-nums">{{ telemetryText }}</text>
+    </view>
+
+    <view class="quick-row">
+      <input v-model="textDraft" class="q-inp" placeholder="弱网/静音时直接输入语音等价口令…" />
+      <button class="q-send" @click="sendUtterance(textDraft)">发送</button>
+    </view>
+
+    <view class="v-acts">
+      <button class="v-btn" @click="toggleListen">{{ listening ? '停止录音' : '开始对话' }}</button>
+      <button class="v-btn warn" @click="onBargeIn">开口打断</button>
+      <button class="v-btn ghost" @click="goBack">返回</button>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { speakText, startVoiceCapture, stopVoiceCapture } from '@/uni_modules/magpie-voice-uts'
+import { hubStore } from '../../stores/hub.uts'
+import { connections } from '../../utils/transport.uts'
+
+const listening = ref(false)
+const voiceMode = ref('l2-cascaded')
+const targetMode = ref('auto')
+const textDraft = ref('')
+const statusText = ref('L0 ~1ms 本地文法 · L1 流式听写 · L2 级联流式 TTS / Realtime')
+
+const epoch = computed(() => hubStore.voiceEpoch)
+const lastSpoken = computed(() => hubStore.voiceLastSpoken)
+const telemetryText = computed(() => {
+  const t = hubStore.voiceTelemetry
+  if (t == null) return ''
+  return `轨道 ${t.track} · 文法 ${t.l0Ms ?? 0}ms · 端到端 ${t.totalMs ?? 0}ms`
+})
+
+onMounted(() => {
+  const conn = connections.get(hubStore.activeHostId)
+  conn?.rpc('voice.session.start', {
+    mode: voiceMode.value,
+    groupId: hubStore.activeGroupId !== '' ? hubStore.activeGroupId : null,
+  } as UTSJSONObject, (ok, res) => {
+    if (ok && res != null) {
+      hubStore.voiceSessionId = res.getString('voiceSessionId') ?? ''
+      hubStore.voiceEpoch = res.getNumber('epoch') ?? 1
+    }
+  })
+})
+
+onUnmounted(() => {
+  stopVoiceCapture()
+  const conn = connections.get(hubStore.activeHostId)
+  if (conn != null && hubStore.voiceSessionId !== '') {
+    conn.rpc('voice.session.stop', { voiceSessionId: hubStore.voiceSessionId } as UTSJSONObject, () => {})
+  }
+})
+
+function switchMode(m: string) {
+  voiceMode.value = m
+  if (m === 'realtime') {
+    const conn = connections.get(hubStore.activeHostId)
+    conn?.rpc('voice.session.token', { provider: 'openai' } as UTSJSONObject, (ok, res) => {
+      if (ok && res != null && res.getBoolean('ok') === true) {
+        statusText.value = `Realtime 短效 Token 已签发 (${res.getString('model') ?? ''})`
+      } else {
+        voiceMode.value = 'l2-cascaded'
+        const msg = res?.getString('error') ?? '未配置 Realtime 密钥，已自动降级 L2 级联语音'
+        statusText.value = msg
+        uni.showToast({ title: msg, icon: 'none' })
+      }
+    })
+  }
+}
+
+function sendUtterance(raw: string) {
+  const text = raw.trim()
+  if (text === '') return
+  const conn = connections.get(hubStore.activeHostId)
+  if (conn == null) return
+  textDraft.value = ''
+  statusText.value = `识别：${text}`
+  conn.rpc('voice.utterance', {
+    voiceSessionId: hubStore.voiceSessionId,
+    transcript: text,
+    t0AudioEnd: Date.now(),
+    target: targetMode.value,
+  } as UTSJSONObject, (ok, res, err) => {
+    if (!ok || res == null) {
+      statusText.value = err || '语音执行失败'
+      return
+    }
+    const track = res.getString('track') ?? ''
+    const spoken = res.getString('spoken') ?? ''
+    if (spoken !== '') {
+      hubStore.voiceLastSpoken = spoken
+      speakText(spoken)
+    }
+    const tele = res.getJSON('telemetry')
+    if (tele != null) {
+      hubStore.voiceTelemetry = {
+        track,
+        l0Ms: tele.getNumber('l0Ms') ?? null,
+        totalMs: tele.getNumber('totalMs') ?? null,
+      }
+    }
+    statusText.value = `已路由至 ${track}`
+  })
+}
+
+function toggleListen() {
+  if (listening.value) {
+    listening.value = false
+    stopVoiceCapture()
+    return
+  }
+  listening.value = true
+  startVoiceCapture('call', {
+    onFinalText: (text: string) => {
+      listening.value = false
+      if (text !== '') sendUtterance(text)
+    }
+  })
+}
+
+function onBargeIn() {
+  stopVoiceCapture()
+  listening.value = false
+  const conn = connections.get(hubStore.activeHostId)
+  if (conn == null || hubStore.voiceSessionId === '') return
+  conn.rpc('voice.barge_in', { voiceSessionId: hubStore.voiceSessionId } as UTSJSONObject, (ok, res) => {
+    if (ok && res != null) {
+      hubStore.voiceEpoch = res.getNumber('epoch') ?? (hubStore.voiceEpoch + 1)
+      statusText.value = `已打断播报并清理流 (Epoch #${hubStore.voiceEpoch})`
+    }
+  })
+}
+
+function goBack() {
+  stopVoiceCapture()
+  uni.navigateBack()
+}
+</script>
+
+<style lang="scss" scoped>
+.voice-wrap { display: flex; flex-direction: column; align-items: center; justify-content: space-between; height: 100%; padding: 54px 16px 28px; }
+.v-hdr { display: flex; flex-direction: column; align-items: center; width: 100%; }
+.v-title { font-size: 20px; font-weight: 800; color: #eef1f7; }
+.v-sub { font-size: 12px; color: #8b93a5; text-align: center; margin-top: 6px; }
+.mode-row { display: flex; flex-direction: row; margin-top: 8px; }
+.chip { font-size: 11px; color: #8b93a5; background-color: #1c1d22; padding: 4px 10px; border-radius: 999px; margin: 0 4px; }
+.chip.on { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; }
+.orb-ring { width: 136px; height: 136px; border-radius: 68px; border: 3px solid #5ea2ff; display: flex; align-items: center; justify-content: center; background-color: #1c1d22; }
+.orb-ring.active { border-color: #22c55e; }
+.orb-txt { color: #eef1f7; font-size: 13px; font-weight: 700; text-align: center; padding: 0 12px; }
+.k { font-size: 12px; color: #5ea2ff; font-weight: 700; }
+.v { font-size: 12px; color: #eef1f7; margin-top: 4px; }
+.tele { font-size: 10px; color: #22c55e; margin-top: 6px; }
+.quick-row { display: flex; flex-direction: row; width: 100%; align-items: center; }
+.q-inp { flex: 1; background-color: #1c1d22; color: #eef1f7; border-radius: 10px; padding: 8px 10px; font-size: 12px; margin-right: 8px; }
+.q-send { background-color: #24262d; color: #eef1f7; font-size: 12px; border-radius: 10px; padding: 0 12px; }
+.v-acts { display: flex; flex-direction: row; width: 100%; justify-content: center; }
+.v-btn { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; border-radius: 999px; padding: 0 16px; margin: 0 4px; font-size: 12px; }
+.v-btn.warn { background-color: rgba(245,158,11,0.2); color: #f59e0b; }
+.v-btn.ghost { background-color: #24262d; color: #eef1f7; }
+</style>

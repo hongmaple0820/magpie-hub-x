@@ -1,0 +1,69 @@
+<template>
+  <view class="mini-island" :class="island.tightestLevel" @click="onTap">
+    <view class="island-dot" :class="{ pulse: island.runningCount > 0 || island.pendingCount > 0 }"></view>
+    <text class="island-txt">{{ island.headline }}</text>
+    <view class="island-badges">
+      <text v-if="island.runningCount > 0" class="badge-run tabular-nums">{{ island.runningCount }}⚡</text>
+      <text v-if="island.pendingCount > 0" class="badge-ask tabular-nums">{{ island.pendingCount }}!</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+import { computed } from 'vue'
+import { hubStore } from '../stores/hub.uts'
+
+const island = computed(() => hubStore.island)
+
+function onTap() {
+  uni.switchTab({ url: '/pages/cockpit/index' })
+}
+</script>
+
+<style lang="scss" scoped>
+.mini-island {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  background-color: #0b0c0e;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 6px 12px;
+  margin: 6px 16px;
+}
+.mini-island.warn {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+.island-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background-color: #22c55e;
+  margin-right: 8px;
+}
+.mini-island.warn .island-dot {
+  background-color: #f59e0b;
+}
+.island-txt {
+  flex: 1;
+  color: #eef1f7;
+  font-size: 12px;
+}
+.island-badges {
+  display: flex;
+  flex-direction: row;
+}
+.badge-run {
+  color: #5ea2ff;
+  font-size: 11px;
+  font-weight: 700;
+  margin-left: 6px;
+}
+.badge-ask {
+  color: #f59e0b;
+  font-size: 11px;
+  font-weight: 700;
+  margin-left: 6px;
+}
+</style>

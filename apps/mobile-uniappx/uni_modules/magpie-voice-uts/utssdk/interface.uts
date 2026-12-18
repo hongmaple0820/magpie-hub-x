@@ -1,0 +1,11 @@
+export type VoiceCaptureCallbacks = {
+  onPcmFrame?: (base64Pcm16: string, db: number) => void
+  onFinalText?: (text: string) => void
+}
+
+export interface IMagpieVoiceModule {
+  speakableText(raw: string): string
+  startVoiceCapture(mode: 'ptt' | 'call', cbs: VoiceCaptureCallbacks): void
+  stopVoiceCapture(): void
+  speakText(text: string): void
+}

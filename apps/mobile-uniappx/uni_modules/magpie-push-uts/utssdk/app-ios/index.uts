@@ -1,0 +1,29 @@
+import { UNMutableNotificationContent, UNNotificationAction, UNNotificationCategory, UNNotificationRequest, UNUserNotificationCenter } from 'UserNotifications'
+import { InboxItem } from '../../../utils/protocol.uts'
+
+let categoriesRegistered = false
+
+function ensureCategories(): void {
+  if (categoriesRegistered) return
+  categoriesRegistered = true
+  const allowAct = UNNotificationAction(identifier: 'ALLOW_ONCE', title: '允许一次', options: [])
+  const denyAct = UNNotificationAction(identifier: 'DENY_ASK', title: '拒绝', options: [.destructive])
+  const lowCat = UNNotificationCategory(identifier: 'MAGPIE_ASK_LOW', actions: [allowAct, denyAct], intentIdentifiers: [], options: [])
+  // 安全围栏：高危分类物理不包含 ALLOW_ONCE
+  const highCat = UNNotificationCategory(identifier: 'MAGPIE_ASK_HIGH', actions: [denyAct], intentIdentifiers: [], options: [])
+  UNUserNotificationCenter.current().setNotificationCategories([lowCat, highCat])
+}
+
+export function startKeepaliveService(): void {}
+
+export function postApprovalNotification(item: InboxItem): void {
+  if (item.id == '') return
+  ensureCategories()
+  const content = UNMutableNotificationContent()
+  content.title = item.risk.rank >= 2 ? `⛔ 高危审批 · ${item.host}` : `⚡ ${item.host} 需要确认`
+  content.body = String(item.reason.prefix(120))
+  content.categoryIdentifier = item.risk.rank == 0 ? 'MAGPIE_ASK_LOW' : 'MAGPIE_ASK_HIGH'
+  content.userInfo = ['askRef': item.ref, 'rank': item.risk.rank]
+  const req = UNNotificationRequest(identifier: 'magpie_' + item.id, content: content, trigger: nil)
+  UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+}

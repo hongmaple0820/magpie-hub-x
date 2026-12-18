@@ -1,0 +1,160 @@
+<template>
+  <view class="page-wrap">
+    <view class="hdr">
+      <text class="hdr-title">全机 27 类会话中心</text>
+      <button class="hdr-btn" @click="showCreate = !showCreate">{{ showCreate ? '收起' : '+ 新建会话' }}</button>
+    </view>
+
+    <view class="seg-bar">
+      <text class="seg" :class="{ on: subTab === 'list' }" @click="subTab = 'list'">实时列表 ({{ sessions.length }})</text>
+      <text class="seg" :class="{ on: subTab === 'tree' }" @click="openTree">分叉时间线树</text>
+    </view>
+
+    <view v-if="showCreate" class="mh-card create-box">
+      <view class="eng-row">
+        <text v-for="eng in ['claude', 'codex', 'gemini', 'opencode', 'dsh']" :key="eng" class="eng-pill" :class="{ on: newEngine === eng }" @click="newEngine = eng">{{ eng }}</text>
+      </view>
+      <input v-model="newFolder" class="inp" placeholder="工作区目录（留空自动匹配默认目录）" />
+      <input v-model="newPrompt" class="inp" placeholder="首条任务指令…" />
+      <button class="hdr-btn" @click="startNewSession">启动真实会话</button>
+    </view>
+
+    <scroll-view class="body" scroll-y="true">
+      <view v-if="subTab === 'list'">
+        <view v-if="sessions.length === 0" class="mh-card empty-txt">暂无扫描到的会话（或主机离线）</view>
+        <view v-for="s in sessions" :key="s.id" class="mh-card">
+          <view class="row-top">
+            <text class="sess-title">{{ s.title || s.id }}</text>
+            <text class="sess-state" :class="s.state">{{ s.state }}</text>
+          </view>
+          <text class="sess-sub">{{ s.client }} · {{ s.project }} · 来源: {{ s.source?.kind ?? 'none' }}</text>
+          <view class="sess-acts">
+            <button class="mini-btn" @click="quickSend(s.id)">发消息</button>
+            <button class="mini-btn" @click="forkSess(s.id)">分叉 Fork</button>
+            <button class="mini-btn" @click="openWork">Diff/检查点</button>
+            <button class="mini-btn danger" @click="deleteSess(s.id)">删除</button>
+          </view>
+        </view>
+      </view>
+
+      <view v-if="subTab === 'tree'">
+        <view v-if="tree.length === 0" class="mh-card empty-txt">暂无分支谱系记录</view>
+        <view v-for="node in tree" :key="node.sessionId" class="mh-card" :class="{ child: node.parentSessionId != null }">
+          <view class="row-top">
+            <text class="sess-title">{{ node.parentSessionId != null ? '↳ ' : '' }}{{ node.title || node.sessionId }}</text>
+            <text class="sess-state">{{ node.engine }}</text>
+          </view>
+          <text class="sess-sub">
+            {{ node.parentSessionId != null ? '分叉自 ' + node.parentSessionId + ' #' + (node.forkPointSeq ?? 0) : '根会话' }} · {{ node.workspacePath }}
+          </text>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+</template>
+
+<script setup lang="uts">
+import { computed, ref } from 'vue'
+import { hubStore, loadSessionTree, refreshActiveHost } from '../../stores/hub.uts'
+import { connections } from '../../utils/transport.uts'
+
+const subTab = ref('list')
+const showCreate = ref(false)
+const newEngine = ref('claude')
+const newFolder = ref('')
+const newPrompt = ref('')
+
+const sessions = computed(() => hubStore.sessions)
+const tree = computed(() => hubStore.sessionTree)
+
+function openTree() {
+  subTab.value = 'tree'
+  loadSessionTree()
+}
+
+function startNewSession() {
+  const conn = connections.get(hubStore.activeHostId)
+  if (conn == null) return
+  conn.rpc('sessions.start', {
+    client: newEngine.value,
+    folder: newFolder.value.trim(),
+    text: newPrompt.value.trim() || 'Inspect project status',
+  } as UTSJSONObject, (ok, _res, err) => {
+    uni.showToast({ title: ok ? '已新建会话' : err, icon: 'none' })
+    if (ok) {
+      showCreate.value = false
+      newPrompt.value = ''
+      refreshActiveHost()
+    }
+  })
+}
+
+function quickSend(sessionId: string) {
+  uni.showModal({
+    title: '向会话下发指令',
+    editable: true,
+    placeholderText: '输入要发送给 Agent 的下一条指令',
+    success: (m) => {
+      const content = (m.content ?? '').trim()
+      if (!m.confirm || content === '') return
+      const conn = connections.get(hubStore.activeHostId)
+      conn?.rpc('sessions.send', { to: sessionId, text: content } as UTSJSONObject, (ok, _r, err) => {
+        uni.showToast({ title: ok ? '已送达会话' : err, icon: 'none' })
+      })
+    },
+  })
+}
+
+function forkSess(id: string) {
+  const conn = connections.get(hubStore.activeHostId)
+  if (conn == null) return
+  conn.rpc('sessions.fork', { parentSessionId: id, forkPointSeq: 1 } as UTSJSONObject, (ok, _res, err) => {
+    uni.showToast({ title: ok ? '已创建分叉分支' : err, icon: 'none' })
+    if (ok) loadSessionTree()
+  })
+}
+
+function deleteSess(id: string) {
+  uni.showModal({
+    title: '安全删除会话记录',
+    content: `确认归档删除 ${id}？物理工作区源码不会被删除。`,
+    success: (m) => {
+      if (!m.confirm) return
+      const conn = connections.get(hubStore.activeHostId)
+      conn?.rpc('sessions.delete', { sessionId: id } as UTSJSONObject, (ok, _r, err) => {
+        uni.showToast({ title: ok ? '已删除记录' : err, icon: 'none' })
+        if (ok) refreshActiveHost()
+      })
+    },
+  })
+}
+
+function openWork() {
+  uni.navigateTo({ url: '/pages/workspace/index' })
+}
+</script>
+
+<style lang="scss" scoped>
+.page-wrap { display: flex; flex-direction: column; height: 100%; padding-top: 44px; }
+.hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 10px 16px; }
+.hdr-title { font-size: 18px; font-weight: 800; color: #eef1f7; }
+.hdr-btn { background-color: #5ea2ff; color: #0b0c0e; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 0 12px; }
+.seg-bar { display: flex; flex-direction: row; padding: 0 16px 8px; }
+.seg { flex: 1; text-align: center; padding: 6px 0; font-size: 11px; color: #8b93a5; background-color: #1c1d22; border-radius: 8px; margin-right: 6px; }
+.seg.on { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; }
+.create-box { margin: 0 16px 8px; }
+.eng-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
+.eng-pill { font-size: 11px; color: #8b93a5; background-color: #141518; padding: 4px 10px; border-radius: 999px; margin-right: 6px; }
+.eng-pill.on { background-color: #22c55e; color: #0b0c0e; font-weight: 700; }
+.inp { background-color: #141518; color: #eef1f7; border-radius: 8px; padding: 8px; font-size: 12px; margin-bottom: 8px; }
+.body { flex: 1; padding: 8px 16px; }
+.mh-card.child { margin-left: 16px; border-left: 2px solid #5ea2ff; }
+.row-top { display: flex; flex-direction: row; justify-content: space-between; }
+.sess-title { font-size: 14px; font-weight: 700; color: #eef1f7; }
+.sess-state { font-size: 11px; color: #8b93a5; }
+.sess-state.running { color: #22c55e; }
+.sess-sub, .empty-txt { font-size: 12px; color: #8b93a5; margin-top: 4px; }
+.sess-acts { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 8px; }
+.mini-btn { background-color: #24262d; color: #eef1f7; font-size: 11px; border-radius: 8px; margin-right: 6px; padding: 0 10px; }
+.mini-btn.danger { background-color: rgba(239,68,68,0.16); color: #ef4444; }
+</style>

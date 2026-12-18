@@ -1,0 +1,13 @@
+node_modules/
+.DS_Store
+*.log
+.env
+.env.*
+dist/
+unpackage/
+.hbuilderx/
+*.db
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.magpie-hubd/

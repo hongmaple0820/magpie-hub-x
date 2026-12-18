@@ -1,0 +1,9 @@
+{
+  "id": "magpie-push-uts",
+  "displayName": "Magpie Push & Keepalive UTS",
+  "version": "0.1.0",
+  "description": "高危审批通知安全围栏（rk >= 2 物理隐藏允许键）与后台保活",
+  "uni_modules": {
+    "is_uniappx": true
+  }
+}

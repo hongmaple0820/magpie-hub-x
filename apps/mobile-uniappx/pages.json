@@ -1,0 +1,84 @@
+{
+  "pages": [
+    {
+      "path": "pages/cockpit/index",
+      "style": {
+        "navigationBarTitleText": "鹊枢指挥台",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/collab/index",
+      "style": {
+        "navigationBarTitleText": "协作群聊",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/collab/room",
+      "style": {
+        "navigationBarTitleText": "项目协作室",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/sessions/index",
+      "style": {
+        "navigationBarTitleText": "会话中心",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/compute/index",
+      "style": {
+        "navigationBarTitleText": "算力与情报",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/profile/index",
+      "style": {
+        "navigationBarTitleText": "中枢与小鹊",
+        "navigationStyle": "custom"
+      }
+    },
+    {
+      "path": "pages/pair/index",
+      "style": {
+        "navigationBarTitleText": "扫码配对主机"
+      }
+    },
+    {
+      "path": "pages/workspace/index",
+      "style": {
+        "navigationBarTitleText": "工作区与检查点"
+      }
+    },
+    {
+      "path": "pages/voice/call",
+      "style": {
+        "navigationBarTitleText": "实时语音中枢",
+        "navigationStyle": "custom"
+      }
+    }
+  ],
+  "tabBar": {
+    "color": "#7D8594",
+    "selectedColor": "#5EA2FF",
+    "backgroundColor": "#141518",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/cockpit/index", "text": "指挥台" },
+      { "pagePath": "pages/collab/index", "text": "协作" },
+      { "pagePath": "pages/sessions/index", "text": "会话" },
+      { "pagePath": "pages/compute/index", "text": "算力" },
+      { "pagePath": "pages/profile/index", "text": "我的" }
+    ]
+  },
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "鹊枢 X",
+    "navigationBarBackgroundColor": "#141518",
+    "backgroundColor": "#141518"
+  }
+}

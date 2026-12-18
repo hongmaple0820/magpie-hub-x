@@ -1,0 +1,9 @@
+import { PetMood } from '../../../utils/protocol.uts'
+
+export function triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void {
+  uni.vibrateShort({ type: kind })
+}
+
+export function startFloatingPet(_skin: string, _mood: PetMood): void {}
+
+export function stopFloatingPet(): void {}

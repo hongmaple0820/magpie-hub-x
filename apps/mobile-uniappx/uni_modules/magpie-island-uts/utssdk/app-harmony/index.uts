@@ -1,0 +1,36 @@
+import { liveViewManager } from '@kit.LiveViewKit'
+import { IslandState } from '../../../utils/protocol.uts'
+
+const LIVE_VIEW_ID = 43101
+
+export function updateDynamicIsland(state: IslandState): void {
+  if (!state.active) {
+    stopDynamicIsland()
+    return
+  }
+  try {
+    const title = state.pendingCount > 0 ? `待批 ${state.pendingCount}` : `运行 ${state.runningCount}`
+    const view: liveViewManager.LiveView = {
+      id: LIVE_VIEW_ID,
+      event: 'AGENT_STATUS',
+      liveViewData: {
+        primary: {
+          title,
+          content: [{ text: state.headline.slice(0, 64) }],
+          keepTime: 0,
+        },
+      },
+    }
+    liveViewManager.updateLiveView(view).catch(() => {
+      liveViewManager.startLiveView(view).catch(() => {})
+    })
+  } catch (_e) {
+    // 模拟器或无 Live View Kit 权限时安全降级
+  }
+}
+
+export function stopDynamicIsland(): void {
+  try {
+    liveViewManager.stopLiveView({ id: LIVE_VIEW_ID, event: 'AGENT_STATUS' }).catch(() => {})
+  } catch (_e) {}
+}

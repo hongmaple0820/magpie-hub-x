@@ -1,0 +1,8 @@
+import { IslandState } from '../../../utils/protocol.uts'
+
+// 微信小程序通过 stores/hub.uts 响应式驱动全局 <MiniIsland /> 悬浮胶囊组件
+export function updateDynamicIsland(state: IslandState): void {
+  if (!state.active) return
+}
+
+export function stopDynamicIsland(): void {}

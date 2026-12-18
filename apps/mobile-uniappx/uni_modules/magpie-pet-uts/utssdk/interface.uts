@@ -1,0 +1,7 @@
+import { PetMood } from '../../../utils/protocol.uts'
+
+export interface IMagpiePetModule {
+  triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void
+  startFloatingPet(skin: string, mood: PetMood): void
+  stopFloatingPet(): void
+}

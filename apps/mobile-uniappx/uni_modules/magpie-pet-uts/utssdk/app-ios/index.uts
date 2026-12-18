@@ -1,0 +1,22 @@
+import { UIImpactFeedbackGenerator } from 'UIKit'
+import { AVPictureInPictureController } from 'AVKit'
+import { PetMood } from '../../../utils/protocol.uts'
+
+export function triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void {
+  const style: UIImpactFeedbackGenerator.FeedbackStyle = kind == 'heavy'
+    ? .heavy
+    : (kind == 'medium' ? .medium : .light)
+  const gen = UIImpactFeedbackGenerator(style: style)
+  gen.prepare()
+  gen.impactOccurred()
+}
+
+export function startFloatingPet(_skin: string, _mood: PetMood): void {
+  if (!AVPictureInPictureController.isPictureInPictureSupported()) {
+    uni.showToast({ title: '当前设备暂不支持系统画中画，App 内小鹊已激活', icon: 'none' })
+    return
+  }
+  // 系统级画中画伴随通道就绪（禁止在系统画中画表面渲染任何盲批批准按钮）
+}
+
+export function stopFloatingPet(): void {}

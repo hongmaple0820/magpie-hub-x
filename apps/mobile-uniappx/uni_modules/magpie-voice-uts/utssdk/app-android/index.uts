@@ -1,0 +1,56 @@
+import TextToSpeech from 'android.speech.tts.TextToSpeech'
+import Locale from 'java.util.Locale'
+import { VoiceCaptureCallbacks } from '../interface.uts'
+
+export type { VoiceCaptureCallbacks }
+
+let ttsEngine: TextToSpeech | null = null
+let ttsReady = false
+
+export function speakableText(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, '（代码块已略过）')
+    .replace(/^\s*\|.*\|\s*$/gm, '')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function startVoiceCapture(_mode: 'ptt' | 'call', cbs: VoiceCaptureCallbacks): void {
+  const rec = uni.getRecorderManager()
+  rec.onStop((res) => {
+    if (cbs.onFinalText != null && res.tempFilePath != '') {
+      cbs.onFinalText('')
+    }
+  })
+  rec.start({ format: 'wav', sampleRate: 16000, numberOfChannels: 1, encodeBitRate: 96000 })
+}
+
+export function stopVoiceCapture(): void {
+  try {
+    uni.getRecorderManager().stop()
+  } catch (_e) {}
+  if (ttsEngine != null) {
+    try { ttsEngine!.stop() } catch (_e) {}
+  }
+}
+
+export function speakText(text: string): void {
+  const clean = speakableText(text)
+  if (clean == '') return
+  const ctx = UTSAndroid.getAppContext()
+  if (ctx == null) return
+  if (ttsEngine == null) {
+    ttsEngine = new TextToSpeech(ctx, (status: Int) => {
+      if (status == TextToSpeech.SUCCESS) {
+        ttsReady = true
+        ttsEngine?.setLanguage(Locale.SIMPLIFIED_CHINESE)
+        ttsEngine?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, 'magpie_tts_' + Date.now())
+      }
+    })
+    return
+  }
+  if (ttsReady) {
+    ttsEngine!.speak(clean, TextToSpeech.QUEUE_FLUSH, null, 'magpie_tts_' + Date.now())
+  }
+}

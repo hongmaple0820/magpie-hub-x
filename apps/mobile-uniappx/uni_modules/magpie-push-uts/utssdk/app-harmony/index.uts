@@ -1,0 +1,22 @@
+import { notificationManager } from '@kit.NotificationKit'
+import { InboxItem } from '../../../utils/protocol.uts'
+
+export function startKeepaliveService(): void {}
+
+export function postApprovalNotification(item: InboxItem): void {
+  if (item.id === '') return
+  try {
+    // 鸿蒙端同样严格遵循 rank >= 2 禁止静默/快捷放行，仅展示警示并引导进 App 核验
+    const isHigh = item.risk.rank >= 2
+    notificationManager.publish({
+      id: Math.abs(item.id.length * 131 + item.at) % 100000,
+      content: {
+        notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
+        normal: {
+          title: isHigh ? `⛔ 高危需核验 · ${item.host}` : `⚡ ${item.host} 待确认`,
+          text: item.reason.slice(0, 80),
+        },
+      },
+    }).catch(() => {})
+  } catch (_e) {}
+}
