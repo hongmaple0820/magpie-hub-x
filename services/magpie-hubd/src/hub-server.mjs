@@ -39,6 +39,7 @@ import {
 export async function createHubServer({
   dataDir = defaultHubDataDir(),
   hudLibDir,
+  bundledHudModules = null,
   channelDirOverride,
   directHost = "127.0.0.1",
   directPort = 0,
@@ -50,7 +51,7 @@ export async function createHubServer({
 } = {}) {
   const registry = new DeviceRegistry({ dbPath: join(dataDir, "hub.sqlite") });
   const botGroup = new BotGroupEngine({ dbPath: join(dataDir, "coordination.sqlite") });
-  const hud = await createHudAdapter({ hudLibDir, channelDirOverride });
+  const hud = await createHudAdapter({ hudLibDir, channelDirOverride, bundledHudModules });
   const inbox = new UnifiedInboxEngine({ hudAdapter: hud, botGroupEngine: botGroup });
 
   const bootId = randomUUID().slice(0, 12);
@@ -65,6 +66,19 @@ export async function createHubServer({
   let actualDirectPort = directPort;
   let heartbeatTimer = null;
   let mcpConfigPath = null;
+  let cachedProbe = null;
+  let cachedProbeAt = 0;
+  const PROBE_CACHE_TTL_MS = 15_000;
+
+  function getCachedProbe(force = false) {
+    const now = Date.now();
+    if (!force && cachedProbe && now - cachedProbeAt < PROBE_CACHE_TTL_MS) {
+      return cachedProbe;
+    }
+    cachedProbe = transport.probe();
+    cachedProbeAt = now;
+    return cachedProbe;
+  }
 
   function broadcastEncrypted(event, data) {
     seqCounter += 1;
@@ -636,6 +650,7 @@ export async function createHubServer({
           return;
         }
         if (req.method === "GET" && urlPath === "/local/status") {
+          const forceRefresh = String(req.url || "").includes("refresh=1");
           sendJson(200, {
             ok: true,
             hostId: registry.identity.hostId,
@@ -643,7 +658,7 @@ export async function createHubServer({
             fingerprint: registry.identity.fingerprint,
             directPort: actualDirectPort,
             transportStatus: transport.getSanitizedStatus(),
-            probe: transport.probe(),
+            probe: getCachedProbe(forceRefresh),
             devices: registry.listDevices(),
             activeTurns: agentHub.listActiveTurns(),
           });
@@ -714,6 +729,11 @@ export async function createHubServer({
     );
 
     hud.beat();
+    // 异步预热一次传输探针缓存，确保 /local/status 首包毫秒级响应且不阻塞启动
+    const warmTimer = setTimeout(() => {
+      try { getCachedProbe(true); } catch {}
+    }, 20);
+    warmTimer.unref?.();
     heartbeatTimer = setInterval(() => {
       try { hud.beat(); } catch {}
     }, heartbeatMs);

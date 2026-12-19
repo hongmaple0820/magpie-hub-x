@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir, hostname } from "node:os";
 import { randomBytes, randomUUID } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import { openSqlite } from "./sqlite-compat.mjs";
 import {
   encodePairingUri,
   fingerprintPubKey,
@@ -17,7 +17,7 @@ export class DeviceRegistry {
   constructor({ dbPath } = {}) {
     const resolved = dbPath || join(defaultHubDataDir(), "hub.sqlite");
     mkdirSync(dirname(resolved), { recursive: true });
-    this.db = new DatabaseSync(resolved);
+    this.db = openSqlite(resolved);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;

@@ -5,47 +5,78 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_HUD_LIB = "e:/project/maple/magpie-plugin-pack/plugins/magpie-hud/lib";
 
-export async function createHudAdapter({ hudLibDir, channelDirOverride } = {}) {
-  const candidates = [
-    hudLibDir,
-    process.env.MAGPIE_HUD_LIB_DIR,
-    DEFAULT_HUD_LIB,
-    join(HERE, "../../../../magpie-plugin-pack/plugins/magpie-hud/lib"),
-  ].filter(Boolean);
+export async function createHudAdapter({ hudLibDir, channelDirOverride, bundledHudModules = null } = {}) {
+  let channelMod;
+  let sessionsMod;
+  let usageIdx;
+  let providerQuotasMod;
+  let tokensMod;
+  let intelMod;
+  let settingsMod;
+  let todosMod;
+  let notesMod;
+  let msgMod;
+  let petChatMod;
+  let petPacksMod;
+  let libDir = "bundled";
 
-  const libDir = candidates.find((d) => existsSync(join(d, "channel.mjs")));
-  if (!libDir) {
-    throw new Error("Cannot locate plugins/magpie-hud/lib; set MAGPIE_HUD_LIB_DIR");
+  if (bundledHudModules) {
+    ({
+      channelMod,
+      sessionsMod,
+      usageIdx,
+      providerQuotasMod,
+      tokensMod,
+      intelMod,
+      settingsMod,
+      todosMod,
+      notesMod,
+      msgMod,
+      petChatMod,
+      petPacksMod,
+    } = bundledHudModules);
+  } else {
+    const candidates = [
+      hudLibDir,
+      process.env.MAGPIE_HUD_LIB_DIR,
+      DEFAULT_HUD_LIB,
+      join(HERE, "../../../../magpie-plugin-pack/plugins/magpie-hud/lib"),
+    ].filter(Boolean);
+
+    libDir = candidates.find((d) => existsSync(join(d, "channel.mjs")));
+    if (!libDir) {
+      throw new Error("Cannot locate plugins/magpie-hud/lib; set MAGPIE_HUD_LIB_DIR");
+    }
+
+    const imp = (rel) => import(pathToFileURL(join(libDir, rel)).href);
+    [
+      channelMod,
+      sessionsMod,
+      usageIdx,
+      providerQuotasMod,
+      tokensMod,
+      intelMod,
+      settingsMod,
+      todosMod,
+      notesMod,
+      msgMod,
+      petChatMod,
+      petPacksMod,
+    ] = await Promise.all([
+      imp("channel.mjs"),
+      imp("sessions.mjs"),
+      imp("usage/index.mjs"),
+      imp("usage/provider-quotas.mjs"),
+      imp("usage/tokens.mjs"),
+      imp("intel/index.mjs"),
+      imp("settings.mjs"),
+      imp("todos.mjs"),
+      imp("notes.mjs"),
+      imp("messaging.mjs"),
+      imp("pet-chat.mjs"),
+      imp("pet-packs.mjs"),
+    ]);
   }
-
-  const imp = (rel) => import(pathToFileURL(join(libDir, rel)).href);
-  const [
-    channelMod,
-    sessionsMod,
-    usageIdx,
-    providerQuotasMod,
-    tokensMod,
-    intelMod,
-    settingsMod,
-    todosMod,
-    notesMod,
-    msgMod,
-    petChatMod,
-    petPacksMod,
-  ] = await Promise.all([
-    imp("channel.mjs"),
-    imp("sessions.mjs"),
-    imp("usage/index.mjs"),
-    imp("usage/provider-quotas.mjs"),
-    imp("usage/tokens.mjs"),
-    imp("intel/index.mjs"),
-    imp("settings.mjs"),
-    imp("todos.mjs"),
-    imp("notes.mjs"),
-    imp("messaging.mjs"),
-    imp("pet-chat.mjs"),
-    imp("pet-packs.mjs"),
-  ]);
 
   const chDir = () => channelDirOverride || channelMod.channelRoot();
 

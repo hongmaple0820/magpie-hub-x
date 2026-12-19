@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
+import { openSqlite } from "./sqlite-compat.mjs";
 import { validateBotProfile, validateGroupWorkspace } from "../../../packages/protocol/src/index.mjs";
 import { defaultHubDataDir } from "./device-registry.mjs";
 
@@ -37,7 +37,7 @@ export class BotGroupEngine {
   constructor({ dbPath } = {}) {
     const resolved = dbPath || join(defaultHubDataDir(), "coordination.sqlite");
     mkdirSync(dirname(resolved), { recursive: true });
-    this.db = new DatabaseSync(resolved);
+    this.db = openSqlite(resolved);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = NORMAL;
