@@ -5,7 +5,7 @@ import PendingIntent from 'android.app.PendingIntent'
 import Context from 'android.content.Context'
 import Intent from 'android.content.Intent'
 import Build from 'android.os.Build'
-import { InboxItem } from '../../../utils/protocol.uts'
+import { InboxItem } from '../../../../utils/protocol.uts'
 
 const CH_APPROVAL = 'magpie_approvals'
 

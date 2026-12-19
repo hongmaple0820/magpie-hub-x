@@ -1,5 +1,5 @@
 import { liveViewManager } from '@kit.LiveViewKit'
-import { IslandState } from '../../../utils/protocol.uts'
+import { IslandState } from '../../../../utils/protocol.uts'
 
 const LIVE_VIEW_ID = 43101
 

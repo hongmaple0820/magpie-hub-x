@@ -1,0 +1,19 @@
+import { VoiceCaptureCallbacks } from '../interface.uts'
+export type { VoiceCaptureCallbacks }
+export { speakableText } from '../mp-weixin/index.uts'
+
+export function startVoiceCapture(_mode: 'ptt' | 'call', cbs: VoiceCaptureCallbacks): void {
+  if (cbs.onError != null) cbs.onError('H5 浏览器模式请使用文本等价口令或原生 App / 小程序录音')
+}
+
+export function stopVoiceCapture(): void {}
+
+export function speakText(text: string): void {
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const u = new SpeechSynthesisUtterance(text)
+      u.lang = 'zh-CN'
+      window.speechSynthesis.speak(u)
+    }
+  } catch (_e) {}
+}

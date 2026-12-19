@@ -1,12 +1,15 @@
 <script lang="uts">
-import { initHubStore } from './stores/hub.uts'
+import { initHubStore, refreshActiveHost } from './stores/hub.uts'
+import { refreshSafeArea } from './utils/layout.uts'
 
 export default {
   onLaunch() {
+    refreshSafeArea()
     initHubStore()
   },
   onShow() {
-    // 回到前台立即补齐增量事件
+    refreshSafeArea()
+    refreshActiveHost()
   },
   onHide() {
     // 切后台降级为系统通知 / 灵动岛 / 悬浮宠接力

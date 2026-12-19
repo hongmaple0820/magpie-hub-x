@@ -1,6 +1,6 @@
 <template>
-  <view class="room-wrap">
-    <view class="room-hdr">
+  <view class="room-wrap" :style="{ paddingTop: safeTopPx + 'px' }">
+    <view class="room-hdr" :style="{ paddingRight: (16 + capsuleRightPx) + 'px' }">
       <text class="room-title">{{ groupName }}</text>
       <view class="room-hdr-acts">
         <button class="sm-btn" @click="reloadRoom">刷新</button>
@@ -68,8 +68,10 @@
 
 <script setup lang="uts">
 import { computed, ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import { cancelActiveStream, hubStore, loadGroupMessages } from '../../stores/hub.uts'
-import { connections } from '../../utils/transport.uts'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout.uts'
+import { connections, HostConnection } from '../../utils/transport.uts'
 import PipPet from '../../components/PipPet.uvue'
 
 const draft = ref('')
@@ -79,7 +81,8 @@ const selectedModel = ref('cli-default')
 const uploading = ref(false)
 
 onLoad((options) => {
-  const gid = (options['groupId'] as string) ?? ''
+  const opts = options ?? {}
+  const gid = (opts['groupId'] as string) ?? ''
   if (gid !== '') {
     hubStore.activeGroupId = gid
   }
@@ -179,7 +182,7 @@ function pickUploadFile() {
   })
 }
 
-function uploadB64InChunks(conn: any, root: string, filename: string, fullB64: string) {
+function uploadB64InChunks(conn: HostConnection, root: string, filename: string, fullB64: string) {
   uploading.value = true
   // 每次按 256KB base64 切片（对应约 192KB 二进制，远低于 512 KiB 单块上限且保证对齐）
   const chunkChars = 256 * 1024
@@ -254,7 +257,7 @@ function sendMessage() {
 </script>
 
 <style lang="scss" scoped>
-.room-wrap { display: flex; flex-direction: column; height: 100%; padding-top: 44px; }
+.room-wrap { display: flex; flex-direction: column; height: 100%; }
 .room-hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid rgba(255,255,255,0.08); }
 .room-title { font-size: 16px; font-weight: 700; color: #eef1f7; }
 .room-hdr-acts { display: flex; flex-direction: row; }

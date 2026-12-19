@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": false,
+    "jsx": "preserve",
+    "sourceMap": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "lib": ["ESNext", "DOM"],
+    "types": ["@dcloudio/types"],
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./*"]
+    }
+  },
+  "include": [
+    "env.d.ts",
+    "main.uts",
+    "App.uvue",
+    "pages/**/*.uvue",
+    "components/**/*.uvue",
+    "stores/**/*.uts",
+    "utils/**/*.uts",
+    "uni_modules/*/utssdk/interface.uts",
+    "uni_modules/*/utssdk/mp-weixin/index.uts",
+    "uni_modules/*/utssdk/web/index.uts"
+  ],
+  "exclude": ["node_modules", "dist", "unpackage"]
+}

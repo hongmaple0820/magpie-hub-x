@@ -1,0 +1,9 @@
+export {
+  ensureClientIdentity,
+  createEphemeralKey,
+  deriveChannelFromHandshake,
+  sealFrame,
+  openFrame,
+  requestBiometricConfirm,
+} from '../mp-weixin/index.uts'
+export type { ClientIdentity } from '../mp-weixin/index.uts'

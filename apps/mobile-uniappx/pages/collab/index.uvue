@@ -1,6 +1,6 @@
 <template>
-  <view class="page-wrap">
-    <view class="hdr">
+  <view class="page-wrap" :style="{ paddingTop: safeTopPx + 'px' }">
+    <view class="hdr" :style="{ paddingRight: (16 + capsuleRightPx) + 'px' }">
       <text class="hdr-title">多 Bot 与项目群聊</text>
       <view class="hdr-acts">
         <button class="hdr-btn sec" @click="showBotForm = !showBotForm">+ 新建 Bot</button>
@@ -50,10 +50,12 @@
       </view>
 
       <text class="sec">单平台 Bot 通讯录</text>
-      <view v-for="b in bots" :key="b.id" class="mh-card bot-card">
+      <view v-for="b in bots" :key="b.id" class="mh-card bot-card" :style="{ borderLeftColor: agentBrand(b.engine).color }">
         <view class="row-top">
           <text class="bot-name">{{ b.name }}</text>
-          <text class="bot-eng">{{ b.engine }} · {{ b.modelId }}</text>
+          <view class="bot-plat" :style="{ backgroundColor: agentBrand(b.engine).softBg, borderColor: agentBrand(b.engine).color }">
+            <text class="bot-eng" :style="{ color: agentBrand(b.engine).color }">{{ agentBrand(b.engine).short }} · {{ b.modelId }}</text>
+          </view>
         </view>
         <text class="bot-meta">角色：{{ b.role }} · 权限：{{ b.permissionPreset }}</text>
       </view>
@@ -64,6 +66,8 @@
 <script setup lang="uts">
 import { computed, ref } from 'vue'
 import { hubStore, refreshActiveHost } from '../../stores/hub.uts'
+import { agentBrand } from '../../utils/agents.uts'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout.uts'
 import { connections } from '../../utils/transport.uts'
 
 const groups = computed(() => hubStore.groups)
@@ -146,8 +150,8 @@ function openGroup(groupId: string) {
 </script>
 
 <style lang="scss" scoped>
-.page-wrap { display: flex; flex-direction: column; height: 100%; padding-top: 44px; }
-.hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 10px 16px; }
+.page-wrap { display: flex; flex-direction: column; height: 100%; }
+.hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 16px; }
 .hdr-title { font-size: 18px; font-weight: 800; color: #eef1f7; }
 .hdr-acts, .row-acts { display: flex; flex-direction: row; }
 .hdr-btn { background-color: #5ea2ff; color: #0b0c0e; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 0 12px; margin-left: 6px; }
@@ -162,7 +166,9 @@ function openGroup(groupId: string) {
 .row-top { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
 .grp-name, .bot-name { font-size: 15px; font-weight: 700; color: #eef1f7; }
 .grp-path, .bot-meta, .empty-txt { font-size: 12px; color: #8b93a5; margin-top: 4px; }
-.bot-eng { font-size: 11px; color: #5ea2ff; }
+.bot-card { border-left-width: 3px; border-left-style: solid; }
+.bot-plat { border-width: 1px; border-style: solid; border-radius: 999px; padding: 2px 8px; }
+.bot-eng { font-size: 11px; font-weight: 700; }
 .pill-ok { font-size: 11px; color: #22c55e; }
 .pill-warn { font-size: 11px; color: #f59e0b; background-color: rgba(245,158,11,0.16); padding: 2px 8px; border-radius: 999px; }
 </style>

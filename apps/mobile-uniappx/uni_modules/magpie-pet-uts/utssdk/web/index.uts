@@ -1,0 +1,12 @@
+import type { PetMood } from '../../../../utils/protocol.uts'
+
+export function triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(kind === 'heavy' ? 35 : kind === 'medium' ? 18 : 8)
+    }
+  } catch (_e) {}
+}
+
+export function startFloatingPet(_skin: string, _mood: PetMood): void {}
+export function stopFloatingPet(): void {}

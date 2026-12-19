@@ -1,5 +1,5 @@
 import { UNMutableNotificationContent, UNNotificationAction, UNNotificationCategory, UNNotificationRequest, UNUserNotificationCenter } from 'UserNotifications'
-import { InboxItem } from '../../../utils/protocol.uts'
+import { InboxItem } from '../../../../utils/protocol.uts'
 
 let categoriesRegistered = false
 

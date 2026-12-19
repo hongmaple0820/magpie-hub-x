@@ -1,4 +1,4 @@
-import { HostNode, PairingOffer } from './protocol.uts'
+import type { HostNode, PairingOffer } from './protocol.uts'
 import {
   createEphemeralKey,
   deriveChannelFromHandshake,
@@ -12,6 +12,46 @@ export type RpcCallback = (ok: boolean, result: UTSJSONObject | null, errorMsg: 
 export type EventListener = (event: string, data: UTSJSONObject) => void
 
 const DEFAULT_WEIXIN_RELAY = 'wss://relay.scale-os.hongmaple.top/v1/link'
+const STORAGE_MP_LOCAL_DEV_KEY = 'magpie_mp_local_dev_fallback_v1'
+
+/**
+ * 仅在微信小程序开发版/开发者工具（envVersion === 'develop'）返回 true；
+ * 体验版（trial）与正式版（release）永远返回 false，确保生产严守 wss:// 合规红线。
+ */
+export function isWeixinDevelopEnv(): boolean {
+  // #ifdef MP-WEIXIN
+  try {
+    if (typeof wx !== 'undefined' && typeof wx.getAccountInfoSync === 'function') {
+      const info = wx.getAccountInfoSync()
+      const envVer = info?.miniProgram?.envVersion ?? ''
+      return envVer === 'develop'
+    }
+  } catch (_e) {}
+  return false
+  // #endif
+  // #ifndef MP-WEIXIN
+  return false
+  // #endif
+}
+
+export function getWeixinLocalDevFallback(): boolean {
+  if (!isWeixinDevelopEnv()) return false
+  try {
+    const raw = uni.getStorageSync(STORAGE_MP_LOCAL_DEV_KEY)
+    return raw === true || raw === '1' || raw === 'true'
+  } catch (_e) {
+    return false
+  }
+}
+
+export function setWeixinLocalDevFallback(enabled: boolean): boolean {
+  if (!isWeixinDevelopEnv()) return false
+  const next = Boolean(enabled)
+  try {
+    uni.setStorageSync(STORAGE_MP_LOCAL_DEV_KEY, next ? '1' : '0')
+  } catch (_e) {}
+  return next
+}
 
 type ClassifiedEndpoint = {
   url: string
@@ -39,7 +79,7 @@ function classifyEndpoint(url: string): ClassifiedEndpoint {
   return { url, track: 'tunnel', trackLabel: '公网隧道', priority: 30, isRelay: false }
 }
 
-class HostConnection {
+export class HostConnection {
   host: HostNode
   socket: SocketTask | null = null
   connected: boolean = false
@@ -77,6 +117,26 @@ class HostConnection {
     if (wssOnly.length > 0) {
       wssOnly.sort((a, b) => a.priority - b.priority)
       return { primary: wssOnly, lastResort: [] }
+    }
+    // 显式本地调试回退：严格限定 envVersion === 'develop' 且用户主动开启开关，
+    // 配合微信开发者工具勾选「不校验合法域名」直连本机/局域网 magpie-hubd；生产/体验版永远严守 wss:// 合规。
+    if (isWeixinDevelopEnv() && getWeixinLocalDevFallback()) {
+      const devPrimary: ClassifiedEndpoint[] = []
+      const devLoopback: ClassifiedEndpoint[] = []
+      for (let i = 0; i < all.length; i++) {
+        const c = all[i]
+        const low = c.url.toLowerCase()
+        if (!low.startsWith('ws://') && !low.startsWith('wss://')) continue
+        if (c.track === 'loopback') devLoopback.push(c)
+        else devPrimary.push(c)
+      }
+      devPrimary.sort((a, b) => a.priority - b.priority)
+      if (devPrimary.length > 0 || devLoopback.length > 0) {
+        return {
+          primary: devPrimary.length > 0 ? devPrimary : devLoopback,
+          lastResort: devPrimary.length > 0 ? devLoopback : [],
+        }
+      }
     }
     return { primary: [classifyEndpoint(DEFAULT_WEIXIN_RELAY)], lastResort: [] }
     // #endif

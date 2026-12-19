@@ -1,8 +1,16 @@
-import { IslandState } from '../../../utils/protocol.uts'
+import { IslandState } from '../../../../utils/protocol.uts'
 
-// 微信小程序通过 stores/hub.uts 响应式驱动全局 <MiniIsland /> 悬浮胶囊组件
+// 微信小程序通过 stores/hub.uts 响应式驱动全局 <MiniIsland /> 悬浮胶囊组件，并同步顶部导航/Tab 角标
 export function updateDynamicIsland(state: IslandState): void {
-  if (!state.active) return
+  try {
+    if (state.pendingCount > 0) {
+      uni.setTabBarBadge({ index: 0, text: String(Math.min(99, state.pendingCount)) })
+    } else {
+      uni.removeTabBarBadge({ index: 0 })
+    }
+  } catch (_e) {}
 }
 
-export function stopDynamicIsland(): void {}
+export function stopDynamicIsland(): void {
+  try { uni.removeTabBarBadge({ index: 0 }) } catch (_e) {}
+}

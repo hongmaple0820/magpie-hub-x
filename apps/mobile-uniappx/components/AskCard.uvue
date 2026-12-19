@@ -1,7 +1,10 @@
 <template>
   <view class="mh-card ask-card" :class="'rk-' + item.risk.rank">
     <view class="ask-head">
-      <text class="ask-host">{{ item.host.toUpperCase() }}</text>
+      <view class="ask-plat" :style="{ backgroundColor: brand.softBg, borderColor: brand.color }">
+        <text class="ask-glyph" :style="{ color: brand.color }">{{ brand.glyph }}</text>
+        <text class="ask-host" :style="{ color: brand.color }">{{ brand.name }}</text>
+      </view>
       <text class="ask-risk" :class="'rk-pill-' + item.risk.rank">{{ riskLabel }}</text>
     </view>
     <text class="ask-reason">{{ item.reason }}</text>
@@ -19,8 +22,10 @@
 </template>
 
 <script setup lang="uts">
-import { computed, PropType, ref } from 'vue'
-import { InboxItem } from '../utils/protocol.uts'
+import { computed, ref } from 'vue'
+import type { PropType } from 'vue'
+import type { InboxItem } from '../utils/protocol.uts'
+import { agentBrand } from '../utils/agents.uts'
 import { answerInboxAsk } from '../stores/hub.uts'
 import { requestBiometricConfirm } from '@/uni_modules/magpie-crypto-uts'
 import { triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
@@ -31,6 +36,7 @@ const props = defineProps({
 
 const showFeedback = ref(false)
 const feedbackText = ref('')
+const brand = computed(() => agentBrand(props.item.host))
 
 const riskLabel = computed(() => {
   const r = props.item.risk.rank
@@ -76,11 +82,25 @@ function onDeny() {
 .ask-head {
   display: flex;
   flex-direction: row;
+  align-items: center;
   justify-content: space-between;
   margin-bottom: 6px;
 }
+.ask-plat {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.ask-glyph {
+  font-size: 10px;
+  font-weight: 800;
+  margin-right: 4px;
+}
 .ask-host {
-  color: #5ea2ff;
   font-size: 11px;
   font-weight: 700;
 }

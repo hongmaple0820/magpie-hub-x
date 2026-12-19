@@ -1,4 +1,4 @@
-import { InboxItem } from '../../../utils/protocol.uts'
+import { InboxItem } from '../../../../utils/protocol.uts'
 
 export function startKeepaliveService(): void {}
 

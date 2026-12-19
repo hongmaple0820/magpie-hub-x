@@ -1,18 +1,46 @@
 <template>
-  <view class="page-wrap">
-    <view class="hdr">
+  <view class="page-wrap" :style="{ paddingTop: safeTopPx + 'px' }">
+    <view class="hdr" :style="{ paddingRight: (16 + capsuleRightPx) + 'px' }">
       <text class="hdr-title">全机 27 类会话中心</text>
       <button class="hdr-btn" @click="showCreate = !showCreate">{{ showCreate ? '收起' : '+ 新建会话' }}</button>
     </view>
 
     <view class="seg-bar">
-      <text class="seg" :class="{ on: subTab === 'list' }" @click="subTab = 'list'">实时列表 ({{ sessions.length }})</text>
+      <text class="seg" :class="{ on: subTab === 'list' }" @click="subTab = 'list'">实时列表 ({{ filteredSessions.length }}/{{ sessions.length }})</text>
       <text class="seg" :class="{ on: subTab === 'tree' }" @click="openTree">分叉时间线树</text>
     </view>
 
+    <!-- 平台与状态筛选胶囊 -->
+    <scroll-view v-if="subTab === 'list'" class="filter-scroll" scroll-x="true">
+      <view class="filter-row">
+        <text class="f-chip" :class="{ on: filterClient === 'all' && filterState === 'all' }" @click="resetFilter">全部</text>
+        <text class="f-chip ok" :class="{ on: filterState === 'running' }" @click="toggleState('running')">运行中</text>
+        <text class="f-chip warn" :class="{ on: filterState === 'waiting' }" @click="toggleState('waiting')">等你处理</text>
+        <view
+          v-for="plat in clientFilters"
+          :key="plat.id"
+          class="f-chip plat"
+          :class="{ on: filterClient === plat.id }"
+          @click="filterClient = filterClient === plat.id ? 'all' : plat.id"
+        >
+          <view class="f-dot" :style="{ backgroundColor: plat.color }"></view>
+          <text class="f-txt">{{ plat.short }}</text>
+        </view>
+      </view>
+    </scroll-view>
+
     <view v-if="showCreate" class="mh-card create-box">
       <view class="eng-row">
-        <text v-for="eng in ['claude', 'codex', 'gemini', 'opencode', 'dsh']" :key="eng" class="eng-pill" :class="{ on: newEngine === eng }" @click="newEngine = eng">{{ eng }}</text>
+        <view
+          v-for="eng in ['claude', 'codex', 'gemini', 'opencode', 'dsh', 'qwen']"
+          :key="eng"
+          class="eng-pill"
+          :class="{ on: newEngine === eng }"
+          :style="newEngine === eng ? { backgroundColor: agentBrand(eng).color } : {}"
+          @click="newEngine = eng"
+        >
+          <text class="eng-pill-txt" :class="{ on: newEngine === eng }">{{ agentBrand(eng).short }}</text>
+        </view>
       </view>
       <input v-model="newFolder" class="inp" placeholder="工作区目录（留空自动匹配默认目录）" />
       <input v-model="newPrompt" class="inp" placeholder="首条任务指令…" />
@@ -21,13 +49,25 @@
 
     <scroll-view class="body" scroll-y="true">
       <view v-if="subTab === 'list'">
-        <view v-if="sessions.length === 0" class="mh-card empty-txt">暂无扫描到的会话（或主机离线）</view>
-        <view v-for="s in sessions" :key="s.id" class="mh-card">
+        <view v-if="filteredSessions.length === 0" class="mh-card empty-txt">暂无匹配的会话（或主机离线）</view>
+        <view
+          v-for="s in filteredSessions"
+          :key="s.id"
+          class="mh-card sess-card"
+          :style="{ borderLeftColor: resolveSessionStatus(s).accent }"
+        >
           <view class="row-top">
-            <text class="sess-title">{{ s.title || s.id }}</text>
-            <text class="sess-state" :class="s.state">{{ s.state }}</text>
+            <view class="plat-badge" :style="{ backgroundColor: agentBrand(s.client).softBg, borderColor: agentBrand(s.client).color }">
+              <text class="plat-glyph" :style="{ color: agentBrand(s.client).color }">{{ agentBrand(s.client).glyph }}</text>
+              <text class="plat-name" :style="{ color: agentBrand(s.client).color }">{{ agentBrand(s.client).short }}</text>
+            </view>
+            <view class="st-pill" :style="{ backgroundColor: resolveSessionStatus(s).softBg }">
+              <view class="st-dot" :style="{ backgroundColor: resolveSessionStatus(s).color }"></view>
+              <text class="st-txt" :style="{ color: resolveSessionStatus(s).color }">{{ resolveSessionStatus(s).label }}</text>
+            </view>
           </view>
-          <text class="sess-sub">{{ s.client }} · {{ s.project }} · 来源: {{ s.source?.kind ?? 'none' }}</text>
+          <text class="sess-title">{{ s.title || s.id }}</text>
+          <text class="sess-sub">{{ sourceKindText(s.source?.kind ?? 'none') }} · {{ s.project || '默认工作区' }}</text>
           <view class="sess-acts">
             <button class="mini-btn" @click="quickSend(s.id)">发消息</button>
             <button class="mini-btn" @click="forkSess(s.id)">分叉 Fork</button>
@@ -42,7 +82,9 @@
         <view v-for="node in tree" :key="node.sessionId" class="mh-card" :class="{ child: node.parentSessionId != null }">
           <view class="row-top">
             <text class="sess-title">{{ node.parentSessionId != null ? '↳ ' : '' }}{{ node.title || node.sessionId }}</text>
-            <text class="sess-state">{{ node.engine }}</text>
+            <view class="plat-badge" :style="{ backgroundColor: agentBrand(node.engine).softBg, borderColor: agentBrand(node.engine).color }">
+              <text class="plat-name" :style="{ color: agentBrand(node.engine).color }">{{ agentBrand(node.engine).short }}</text>
+            </view>
           </view>
           <text class="sess-sub">
             {{ node.parentSessionId != null ? '分叉自 ' + node.parentSessionId + ' #' + (node.forkPointSeq ?? 0) : '根会话' }} · {{ node.workspacePath }}
@@ -56,6 +98,8 @@
 <script setup lang="uts">
 import { computed, ref } from 'vue'
 import { hubStore, loadSessionTree, refreshActiveHost } from '../../stores/hub.uts'
+import { agentBrand, AgentBrandMeta, resolveSessionStatus, sourceKindText } from '../../utils/agents.uts'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout.uts'
 import { connections } from '../../utils/transport.uts'
 
 const subTab = ref('list')
@@ -63,9 +107,42 @@ const showCreate = ref(false)
 const newEngine = ref('claude')
 const newFolder = ref('')
 const newPrompt = ref('')
+const filterClient = ref('all')
+const filterState = ref('all')
 
 const sessions = computed(() => hubStore.sessions)
 const tree = computed(() => hubStore.sessionTree)
+
+const clientFilters = computed((): AgentBrandMeta[] => {
+  const seen = new Set<string>()
+  const out: AgentBrandMeta[] = []
+  for (let i = 0; i < hubStore.sessions.length; i++) {
+    const b = agentBrand(hubStore.sessions[i].client)
+    if (!seen.has(b.id)) {
+      seen.add(b.id)
+      out.push(b)
+    }
+  }
+  return out
+})
+
+const filteredSessions = computed(() => {
+  return hubStore.sessions.filter((s) => {
+    if (filterClient.value !== 'all' && agentBrand(s.client).id !== filterClient.value) return false
+    if (filterState.value === 'running' && s.state !== 'running') return false
+    if (filterState.value === 'waiting' && !(s.pending || s.state === 'waiting')) return false
+    return true
+  })
+})
+
+function resetFilter() {
+  filterClient.value = 'all'
+  filterState.value = 'all'
+}
+
+function toggleState(st: string) {
+  filterState.value = filterState.value === st ? 'all' : st
+}
 
 function openTree() {
   subTab.value = 'tree'
@@ -135,24 +212,38 @@ function openWork() {
 </script>
 
 <style lang="scss" scoped>
-.page-wrap { display: flex; flex-direction: column; height: 100%; padding-top: 44px; }
-.hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 10px 16px; }
-.hdr-title { font-size: 18px; font-weight: 800; color: #eef1f7; }
+.page-wrap { display: flex; flex-direction: column; height: 100%; }
+.hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 16px; }
+.hdr-title { font-size: 17px; font-weight: 800; color: #eef1f7; }
 .hdr-btn { background-color: #5ea2ff; color: #0b0c0e; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 0 12px; }
-.seg-bar { display: flex; flex-direction: row; padding: 0 16px 8px; }
+.seg-bar { display: flex; flex-direction: row; padding: 0 16px 6px; }
 .seg { flex: 1; text-align: center; padding: 6px 0; font-size: 11px; color: #8b93a5; background-color: #1c1d22; border-radius: 8px; margin-right: 6px; }
 .seg.on { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; }
+.filter-scroll { width: 100%; padding-bottom: 6px; }
+.filter-row { display: flex; flex-direction: row; align-items: center; padding: 0 16px; }
+.f-chip { display: flex; flex-direction: row; align-items: center; font-size: 11px; color: #8b93a5; background-color: #1c1d22; border: 1px solid rgba(255,255,255,0.08); border-radius: 999px; padding: 3px 10px; margin-right: 6px; }
+.f-chip.on { background-color: rgba(94,162,255,0.2); border-color: #5ea2ff; color: #eef1f7; font-weight: 700; }
+.f-chip.ok.on { background-color: rgba(34,197,94,0.2); border-color: #22c55e; color: #22c55e; }
+.f-chip.warn.on { background-color: rgba(245,158,11,0.2); border-color: #f59e0b; color: #f59e0b; }
+.f-dot { width: 6px; height: 6px; border-radius: 3px; margin-right: 4px; }
+.f-txt { font-size: 11px; color: inherit; }
 .create-box { margin: 0 16px 8px; }
 .eng-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
-.eng-pill { font-size: 11px; color: #8b93a5; background-color: #141518; padding: 4px 10px; border-radius: 999px; margin-right: 6px; }
-.eng-pill.on { background-color: #22c55e; color: #0b0c0e; font-weight: 700; }
+.eng-pill { background-color: #141518; padding: 4px 10px; border-radius: 999px; margin-right: 6px; margin-bottom: 4px; }
+.eng-pill-txt { font-size: 11px; color: #8b93a5; }
+.eng-pill-txt.on { color: #ffffff; font-weight: 700; }
 .inp { background-color: #141518; color: #eef1f7; border-radius: 8px; padding: 8px; font-size: 12px; margin-bottom: 8px; }
-.body { flex: 1; padding: 8px 16px; }
+.body { flex: 1; padding: 6px 16px; }
+.sess-card { border-left-width: 3px; border-left-style: solid; }
 .mh-card.child { margin-left: 16px; border-left: 2px solid #5ea2ff; }
-.row-top { display: flex; flex-direction: row; justify-content: space-between; }
+.row-top { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.plat-badge { display: flex; flex-direction: row; align-items: center; border-width: 1px; border-style: solid; border-radius: 999px; padding: 2px 8px; }
+.plat-glyph { font-size: 9px; font-weight: 800; margin-right: 4px; }
+.plat-name { font-size: 11px; font-weight: 700; }
+.st-pill { display: flex; flex-direction: row; align-items: center; border-radius: 999px; padding: 2px 8px; }
+.st-dot { width: 6px; height: 6px; border-radius: 3px; margin-right: 4px; }
+.st-txt { font-size: 10px; font-weight: 700; }
 .sess-title { font-size: 14px; font-weight: 700; color: #eef1f7; }
-.sess-state { font-size: 11px; color: #8b93a5; }
-.sess-state.running { color: #22c55e; }
 .sess-sub, .empty-txt { font-size: 12px; color: #8b93a5; margin-top: 4px; }
 .sess-acts { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 8px; }
 .mini-btn { background-color: #24262d; color: #eef1f7; font-size: 11px; border-radius: 8px; margin-right: 6px; padding: 0 10px; }

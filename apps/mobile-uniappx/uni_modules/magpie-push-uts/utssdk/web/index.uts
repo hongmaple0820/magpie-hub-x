@@ -1,0 +1,14 @@
+import { InboxItem } from '../../../../utils/protocol.uts'
+
+export function startKeepaliveService(): void {}
+
+export function postApprovalNotification(item: InboxItem): void {
+  if (item.id === '') return
+  if (item.risk.rank >= 2) {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([120, 60, 120])
+      }
+    } catch (_e) {}
+  }
+}

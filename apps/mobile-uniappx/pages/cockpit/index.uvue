@@ -1,8 +1,9 @@
 <template>
-  <view class="page-wrap">
-    <!-- 顶部多主机胶囊栏 + 灵动岛预览 -->
-    <view class="top-bar">
+  <view class="page-wrap" :style="{ paddingTop: safeTopPx + 'px' }">
+    <!-- 顶部多主机胶囊栏（自动避让状态栏与小程序胶囊） -->
+    <view class="top-bar" :style="{ paddingRight: (16 + capsuleRightPx) + 'px' }">
       <view class="host-pill" @click="goPair">
+        <view class="host-dot" :class="{ online: activeHostOnline }"></view>
         <text class="host-name">{{ activeHostLabel }}</text>
         <text class="host-meta tabular-nums">{{ activeHostMeta }}</text>
       </view>
@@ -10,6 +11,27 @@
     </view>
 
     <MiniIsland />
+
+    <!-- 实时 Agent 平台状态胶囊栏（一眼辨识哪个平台在运行/待批） -->
+    <scroll-view v-if="agentChips.length > 0" class="agent-strip" scroll-x="true">
+      <view class="agent-strip-inner">
+        <view
+          v-for="chip in agentChips"
+          :key="chip.id"
+          class="agent-chip"
+          :style="{ borderColor: chip.waiting > 0 ? '#f59e0b' : (chip.running > 0 ? '#22c55e' : chip.color) }"
+          @click="openSessions"
+        >
+          <view class="ac-badge" :style="{ backgroundColor: chip.color }">
+            <text class="ac-glyph">{{ chip.glyph }}</text>
+          </view>
+          <text class="ac-name">{{ chip.short }}</text>
+          <text v-if="chip.waiting > 0" class="ac-st warn tabular-nums">待批{{ chip.waiting }}</text>
+          <text v-else-if="chip.running > 0" class="ac-st ok tabular-nums">跑{{ chip.running }}</text>
+          <text v-else class="ac-st idle tabular-nums">{{ chip.total }}</text>
+        </view>
+      </view>
+    </scroll-view>
 
     <scroll-view class="scroll-body" scroll-y="true">
       <!-- 未配对引导卡（零假数据原则：绝不编造假会话/假额度） -->
@@ -29,15 +51,15 @@
       <view class="kpi-grid">
         <view class="mh-card kpi-item">
           <text class="kpi-k">在跑会话</text>
-          <text class="kpi-v tabular-nums">{{ runningCount }}</text>
+          <text class="kpi-v ok tabular-nums">{{ runningCount }}</text>
+        </view>
+        <view class="mh-card kpi-item">
+          <text class="kpi-k">待批事项</text>
+          <text class="kpi-v tabular-nums" :class="{ warn: inbox.length > 0 }">{{ inbox.length }}</text>
         </view>
         <view class="mh-card kpi-item">
           <text class="kpi-k">纳管主机</text>
           <text class="kpi-v tabular-nums">{{ hosts.length }}</text>
-        </view>
-        <view class="mh-card kpi-item">
-          <text class="kpi-k">项目群聊</text>
-          <text class="kpi-v tabular-nums">{{ groups.length }}</text>
         </view>
       </view>
 
@@ -55,25 +77,53 @@
 <script setup lang="uts">
 import { computed } from 'vue'
 import { hubStore } from '../../stores/hub.uts'
+import { agentBrand } from '../../utils/agents.uts'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout.uts'
 import MiniIsland from '../../components/MiniIsland.uvue'
 import AskCard from '../../components/AskCard.uvue'
 import ThermalReceipt from '../../components/ThermalReceipt.uvue'
 
+type AgentChipSummary = {
+  id: string
+  short: string
+  glyph: string
+  color: string
+  running: number
+  waiting: number
+  total: number
+}
+
 const hosts = computed(() => hubStore.hosts)
 const inbox = computed(() => hubStore.inbox)
 const sessions = computed(() => hubStore.sessions)
-const groups = computed(() => hubStore.groups)
 const runningCount = computed(() => hubStore.sessions.filter((s) => s.state === 'running').length)
 
-const activeHostLabel = computed(() => {
-  const h = hubStore.hosts.find((x) => x.hostId === hubStore.activeHostId)
-  return h != null ? h.hostName : '未配对主机'
-})
-
+const activeHost = computed(() => hubStore.hosts.find((x) => x.hostId === hubStore.activeHostId) ?? null)
+const activeHostOnline = computed(() => activeHost.value?.online ?? false)
+const activeHostLabel = computed(() => activeHost.value != null ? activeHost.value.hostName : '未配对主机')
 const activeHostMeta = computed(() => {
-  const h = hubStore.hosts.find((x) => x.hostId === hubStore.activeHostId)
+  const h = activeHost.value
   if (h == null) return '点击扫码'
   return h.online ? `${h.activeTrack} · ${h.latencyMs}ms` : '离线'
+})
+
+const agentChips = computed((): AgentChipSummary[] => {
+  const map = new Map<string, AgentChipSummary>()
+  for (let i = 0; i < hubStore.sessions.length; i++) {
+    const s = hubStore.sessions[i]
+    const b = agentBrand(s.client)
+    let cur = map.get(b.id)
+    if (cur == null) {
+      cur = { id: b.id, short: b.short, glyph: b.glyph, color: b.color, running: 0, waiting: 0, total: 0 }
+      map.set(b.id, cur)
+    }
+    cur.total += 1
+    if (s.pending || s.state === 'waiting') cur.waiting += 1
+    else if (s.state === 'running') cur.running += 1
+  }
+  const out = Array.from(map.values())
+  out.sort((a, b) => (b.waiting - a.waiting) || (b.running - a.running) || (b.total - a.total))
+  return out
 })
 
 function goPair() {
@@ -83,6 +133,10 @@ function goPair() {
 function goVoiceCall() {
   uni.navigateTo({ url: '/pages/voice/call' })
 }
+
+function openSessions() {
+  uni.switchTab({ url: '/pages/sessions/index' })
+}
 </script>
 
 <style lang="scss" scoped>
@@ -90,23 +144,32 @@ function goVoiceCall() {
   display: flex;
   flex-direction: column;
   height: 100%;
-  padding-top: 44px;
 }
 .top-bar {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 16px;
+  padding: 6px 16px;
 }
 .host-pill {
   background-color: #1c1d22;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 999px;
-  padding: 6px 12px;
+  padding: 5px 11px;
   display: flex;
   flex-direction: row;
   align-items: center;
+}
+.host-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background-color: #64748b;
+  margin-right: 6px;
+}
+.host-dot.online {
+  background-color: #22c55e;
 }
 .host-name {
   color: #eef1f7;
@@ -125,9 +188,58 @@ function goVoiceCall() {
   border-radius: 999px;
   padding: 0 12px;
 }
+.agent-strip {
+  width: 100%;
+  padding: 2px 0 4px;
+}
+.agent-strip-inner {
+  display: flex;
+  flex-direction: row;
+  padding: 0 16px;
+}
+.agent-chip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background-color: #1c1d22;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 999px;
+  padding: 3px 8px 3px 4px;
+  margin-right: 6px;
+}
+.ac-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 5px;
+}
+.ac-glyph {
+  color: #ffffff;
+  font-size: 8px;
+  font-weight: 800;
+}
+.ac-name {
+  color: #eef1f7;
+  font-size: 11px;
+  font-weight: 700;
+  margin-right: 5px;
+}
+.ac-st {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+}
+.ac-st.ok { background-color: rgba(34, 197, 94, 0.18); color: #22c55e; }
+.ac-st.warn { background-color: rgba(245, 158, 11, 0.2); color: #f59e0b; }
+.ac-st.idle { background-color: #24262d; color: #8b93a5; }
 .scroll-body {
   flex: 1;
-  padding: 12px 16px;
+  padding: 8px 16px;
 }
 .onboard-title {
   font-size: 16px;
@@ -170,4 +282,6 @@ function goVoiceCall() {
   color: #eef1f7;
   margin-top: 4px;
 }
+.kpi-v.ok { color: #22c55e; }
+.kpi-v.warn { color: #f59e0b; }
 </style>

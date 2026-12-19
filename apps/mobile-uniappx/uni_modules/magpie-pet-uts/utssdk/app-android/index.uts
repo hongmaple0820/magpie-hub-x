@@ -10,7 +10,7 @@ import Settings from 'android.provider.Settings'
 import Handler from 'android.os.Handler'
 import Looper from 'android.os.Looper'
 import TextView from 'android.widget.TextView'
-import { PetMood } from '../../../utils/protocol.uts'
+import { PetMood } from '../../../../utils/protocol.uts'
 
 let overlayView: TextView | null = null
 let overlayParams: WindowManager.LayoutParams | null = null

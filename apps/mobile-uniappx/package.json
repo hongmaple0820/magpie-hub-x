@@ -1,0 +1,45 @@
+{
+  "name": "magpie-hub-mobile-uniappx",
+  "version": "0.1.0",
+  "private": true,
+  "description": "鹊枢 X (Magpie Hub X) — uni-app x 跨端原生 App (Android / iOS / HarmonyOS NEXT) + 微信小程序 + H5 指挥中枢",
+  "author": "鸿枫 / hongmaple <2496155694@qq.com> (https://scale-os.hongmaple.top/)",
+  "license": "MIT",
+  "scripts": {
+    "dev:mp-weixin": "node scripts/uni-run.mjs -p mp-weixin",
+    "build:mp-weixin": "node scripts/uni-run.mjs build -p mp-weixin",
+    "dev:h5": "node scripts/uni-run.mjs",
+    "build:h5": "node scripts/uni-run.mjs build",
+    "dev:app": "node scripts/uni-run.mjs -p app",
+    "build:app": "node scripts/uni-run.mjs build -p app",
+    "dev:app-android": "node scripts/uni-run.mjs -p app-android",
+    "build:app-android": "node scripts/uni-run.mjs build -p app-android",
+    "dev:app-ios": "node scripts/uni-run.mjs -p app-ios",
+    "build:app-ios": "node scripts/uni-run.mjs build -p app-ios",
+    "dev:app-harmony": "node scripts/uni-run.mjs -p app-harmony",
+    "build:app-harmony": "node scripts/uni-run.mjs build -p app-harmony",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/uni-app-harmony": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/uni-app-plus": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/uni-components": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/uni-h5": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/uni-mp-weixin": "3.0.0-alpha-5040120261218001",
+    "vue": "3.4.21"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "3.4.32",
+    "@dcloudio/uni-app-uts": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/uni-app-vite": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/uni-cli-shared": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/uni-h5-vite": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/uni-mp-vite": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/uni-uts-v1": "3.0.0-alpha-5040120261218001",
+    "@dcloudio/vite-plugin-uni": "3.0.0-alpha-5040120261218001",
+    "sass": "^1.77.8",
+    "typescript": "^5.5.4",
+    "vite": "5.2.8"
+  }
+}

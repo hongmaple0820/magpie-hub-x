@@ -87,6 +87,11 @@ export type RoomMessage = {
   createdAt: number
 }
 
+export type SessionSource = {
+  kind: string
+  verified?: boolean
+}
+
 export type SessionItem = {
   id: string
   client: string
@@ -95,7 +100,7 @@ export type SessionItem = {
   state: string
   phase: string
   pending: boolean
-  source?: { kind: string; verified?: boolean }
+  source?: SessionSource
 }
 
 export type SessionTreeNode = {

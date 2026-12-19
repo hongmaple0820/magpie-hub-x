@@ -1,6 +1,6 @@
 <template>
-  <view class="page-wrap">
-    <view class="hdr">
+  <view class="page-wrap" :style="{ paddingTop: safeTopPx + 'px' }">
+    <view class="hdr" :style="{ paddingRight: (16 + capsuleRightPx) + 'px' }">
       <text class="hdr-title">中枢 · 小鹊工坊 · 穿戴</text>
     </view>
     <scroll-view class="body" scroll-y="true">
@@ -78,6 +78,7 @@
 
 <script setup lang="uts">
 import { computed, onMounted, ref } from 'vue'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout.uts'
 import {
   addHubNote,
   addHubTodo,
@@ -182,7 +183,7 @@ function onAddNote() {
 </script>
 
 <style lang="scss" scoped>
-.page-wrap { display: flex; flex-direction: column; height: 100%; padding-top: 44px; }
+.page-wrap { display: flex; flex-direction: column; height: 100%; }
 .hdr { padding: 10px 16px; }
 .hdr-title { font-size: 18px; font-weight: 800; color: #eef1f7; }
 .body { flex: 1; padding: 8px 16px; }

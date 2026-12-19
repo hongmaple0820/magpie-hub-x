@@ -1,4 +1,4 @@
-import { PetMood } from '../../../utils/protocol.uts'
+import { PetMood } from '../../../../utils/protocol.uts'
 
 export function triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void {
   uni.vibrateShort({ type: kind })

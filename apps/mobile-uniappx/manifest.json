@@ -36,13 +36,20 @@
     }
   },
   "mp-weixin": {
-    "appid": "",
+    "appid": "touristappid",
     "setting": {
       "urlCheck": true,
       "es6": true,
       "minified": true
     },
     "usingComponents": true,
+    "lazyCodeLoading": "requiredComponents",
     "requiredPrivateInfos": []
+  },
+  "web": {
+    "title": "鹊枢 X · Magpie Hub X",
+    "router": {
+      "mode": "hash"
+    }
   }
 }

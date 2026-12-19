@@ -15,7 +15,27 @@ const PLUGINS = [
   "magpie-voice-uts",
   "magpie-wearable-uts",
 ];
-const PLATFORMS = ["app-android", "app-ios", "app-harmony", "mp-weixin"];
+const PLATFORMS = ["app-android", "app-ios", "app-harmony", "mp-weixin", "web"];
+const REQUIRED_CLI_FILES = [
+  "package.json",
+  "vite.config.ts",
+  "tsconfig.json",
+  "env.d.ts",
+  "index.html",
+  "project.config.json",
+  "manifest.json",
+  "pages.json",
+  "utils/layout.uts",
+  "utils/agents.uts",
+  "static/logo.png",
+];
+const TABBAR_ICONS = [
+  "cockpit",
+  "collab",
+  "sessions",
+  "compute",
+  "profile",
+];
 
 function walkFiles(dir, exts) {
   const out = [];
@@ -32,6 +52,21 @@ function walkFiles(dir, exts) {
 }
 
 const errors = [];
+
+// 0. Check uni-app x CLI engineering files & TabBar PNG assets
+for (const rel of REQUIRED_CLI_FILES) {
+  if (!existsSync(join(MOBILE_DIR, rel))) {
+    errors.push(`Missing uni-app x project file: apps/mobile-uniappx/${rel}`);
+  }
+}
+for (const icon of TABBAR_ICONS) {
+  for (const suffix of ["", "-active"]) {
+    const iconRel = `static/tabbar/${icon}${suffix}.png`;
+    if (!existsSync(join(MOBILE_DIR, iconRel))) {
+      errors.push(`Missing TabBar icon: apps/mobile-uniappx/${iconRel}`);
+    }
+  }
+}
 
 // 1. Check all 6 UTS plugins structure & manifests
 for (const plugin of PLUGINS) {
@@ -87,7 +122,7 @@ for (const plat of PLATFORMS) {
   }
 }
 
-// 4. Verify zero direct utssdk/interface.uts imports outside uni_modules & 100% RPC method coverage
+// 4. Verify zero direct utssdk/interface.uts imports outside uni_modules, valid relative paths, safe-area & onLoad hygiene, and 100% RPC method coverage
 const hubServerSrc = readFileSync(HUB_SERVER_PATH, "utf8");
 const serverRpcMethods = new Set();
 for (const m of hubServerSrc.matchAll(/case\s+"([a-z0-9_.]+)"\s*:/g)) {
@@ -101,6 +136,15 @@ for (const file of appFiles) {
   const src = readFileSync(file, "utf8");
   if (!rel.startsWith("uni_modules/") && /utssdk\/interface\.uts/.test(src)) {
     errors.push(`Direct utssdk/interface.uts import in ${rel} (must import @/uni_modules/<plugin>)`);
+  }
+  if (/^uni_modules\/[^/]+\/utssdk\/[^/]+\/index\.uts$/.test(rel) && /['"]\.\.\/\.\.\/\.\.\/utils\/protocol\.uts['"]/.test(src)) {
+    errors.push(`Broken 3-level protocol import in ${rel} (must use ../../../../utils/protocol.uts)`);
+  }
+  if (rel.startsWith("pages/") && /\bonLoad\s*\(/.test(src) && !/import\s*\{[^}]*\bonLoad\b[^}]*\}\s*from\s*['"]@dcloudio\/uni-app['"]/.test(src)) {
+    errors.push(`Missing onLoad import from '@dcloudio/uni-app' in ${rel}`);
+  }
+  if (rel.startsWith("pages/") && /padding-top:\s*44px/.test(src)) {
+    errors.push(`Hardcoded padding-top: 44px in ${rel} (must use safeTopPx from utils/layout.uts)`);
   }
   for (const m of src.matchAll(/\.rpc\(\s*['"]([a-z0-9_.]+)['"]/g)) {
     mobileRpcCalls.add(m[1]);
@@ -120,6 +164,23 @@ if (!existsSync(velaProto)) {
   const vSrc = readFileSync(velaProto, "utf8");
   if (!vSrc.includes("256") || !/rk\s*>=\s*2/.test(vSrc)) {
     errors.push("Missing <=256B or rk>=2 safety fence in wearable-vela/common/wrist-protocol.js");
+  }
+}
+
+// 6. Verify MP-WEIXIN local dev fallback is strictly gated by develop envVersion + explicit opt-in,
+//    and dist/build/mp-weixin/project.config.json uses miniprogramRoot "./" when present
+const transportPath = join(MOBILE_DIR, "utils", "transport.uts");
+if (existsSync(transportPath)) {
+  const tSrc = readFileSync(transportPath, "utf8");
+  if (!/envVersion\s*===\s*['"]develop['"]/.test(tSrc) || !tSrc.includes("getWeixinLocalDevFallback")) {
+    errors.push("MP-WEIXIN local dev fallback in utils/transport.uts must be gated by envVersion==='develop' and explicit opt-in");
+  }
+}
+const distMpCfgPath = join(MOBILE_DIR, "dist", "build", "mp-weixin", "project.config.json");
+if (existsSync(distMpCfgPath)) {
+  const distCfg = JSON.parse(readFileSync(distMpCfgPath, "utf8"));
+  if (distCfg.miniprogramRoot !== "./") {
+    errors.push(`dist/build/mp-weixin/project.config.json miniprogramRoot must be "./", got ${JSON.stringify(distCfg.miniprogramRoot)}`);
   }
 }
 

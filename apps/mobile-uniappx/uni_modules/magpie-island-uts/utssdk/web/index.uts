@@ -1,0 +1,1 @@
+export { updateDynamicIsland, stopDynamicIsland } from '../mp-weixin/index.uts'
