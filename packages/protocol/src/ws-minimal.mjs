@@ -17,7 +17,15 @@ class WsSocket extends EventEmitter {
     this._fragTotal = 0;
 
     socket.on("data", (chunk) => this._onData(chunk));
-    socket.on("error", (err) => this.emit("error", err));
+    socket.on("error", (err) => {
+      if (this.listenerCount("error") > 0) {
+        this.emit("error", err);
+      }
+      if (this.readyState !== 3) {
+        this.readyState = 3;
+        this.emit("close", 1006, String(err?.code || "SOCKET_ERROR"));
+      }
+    });
     socket.on("close", () => {
       if (this.readyState !== 3) {
         this.readyState = 3;
@@ -75,7 +83,13 @@ class WsSocket extends EventEmitter {
       header[1] = 127;
       header.writeBigUInt64BE(BigInt(len), 2);
     }
-    this.socket.write(Buffer.concat([header, payload]));
+    try {
+      if (!this.socket.destroyed && this.socket.writable) {
+        this.socket.write(Buffer.concat([header, payload]));
+      }
+    } catch {
+      try { this.socket.destroy(); } catch {}
+    }
   }
 
   _onData(chunk) {

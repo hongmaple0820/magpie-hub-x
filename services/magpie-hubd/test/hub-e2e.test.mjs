@@ -4,6 +4,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createRelayServer } from "../../../packages/relay-server/src/relay.mjs";
 import {
   SealedChannel,
@@ -14,8 +15,9 @@ import {
   generateX25519KeyPair,
 } from "../../../packages/protocol/src/index.mjs";
 import { createHubServer } from "../src/hub-server.mjs";
+import { resolveHudLibDir } from "../src/hud-adapter.mjs";
 
-const HUD_LIB = "e:/project/maple/magpie-plugin-pack/plugins/magpie-hud/lib";
+const HUD_LIB = resolveHudLibDir();
 
 /**
  * Helper E2EE Mobile Client connecting through the blind relay (or direct WS).
@@ -134,7 +136,7 @@ test("E2E 1 & 2: QR pairing + E2EE relay + real blocking Claude hook approval + 
 
   try {
     // Install real Claude blocking hook from magpie-hud
-    const { installClaudeHooks } = await import("file:///e:/project/maple/magpie-plugin-pack/plugins/magpie-hud/lib/claude-hooks.mjs");
+    const { installClaudeHooks } = await import(pathToFileURL(join(HUD_LIB, "claude-hooks.mjs")).href);
     const inst = installClaudeHooks(chDir, process.env);
     assert.equal(inst.ok, true);
 
@@ -360,6 +362,19 @@ test("E2E 4: Workspace non-Git upload + real Git worktree + zero-pollution hidde
     const logAfter = execFileSync("git", ["rev-list", "--count", "HEAD"], { cwd: gitRepo, encoding: "utf8" }).trim();
     assert.equal(statusAfter, statusBefore, "git status untouched");
     assert.equal(logAfter, logBefore, "git log untouched");
+
+    // Mutate file after checkpoint, then restore via workspaces.checkpoint.restore without moving HEAD
+    writeFileSync(join(gitRepo, "app.js"), "console.log(999);\n");
+    const restored = await hub.handleRpc("workspaces.checkpoint.restore", {
+      root: gitRepo,
+      sessionId: "s1",
+      seq: 1,
+      ref: cp.ref,
+    });
+    assert.equal(restored.ok, true);
+    assert.equal(readFileSync(join(gitRepo, "app.js"), "utf8").replace(/\r\n/g, "\n"), "console.log(2);\n");
+    const logAfterRestore = execFileSync("git", ["rev-list", "--count", "HEAD"], { cwd: gitRepo, encoding: "utf8" }).trim();
+    assert.equal(logAfterRestore, logBefore, "git log untouched after checkpoint restore");
 
     // Worktree isolation
     const wt = await hub.handleRpc("workspaces.worktree.create", { root: gitRepo, branchName: "magpie/codex/feat", targetDir: wtDir });

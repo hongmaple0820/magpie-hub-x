@@ -170,6 +170,7 @@ export class AgentHub {
     groupId = null,
     engine = "claude",
     modelId = "cli-default",
+    modelOverride = null,
     prompt = "",
     workspacePath = "",
     clientMessageId = null,
@@ -185,7 +186,10 @@ export class AgentHub {
     const st = this.#getOrCreateSession(key);
     const bot = botId && this.botGroup ? this.botGroup.getBot(botId) : null;
     const resolvedEngine = bot?.engine || engine;
-    const resolvedModel = bot?.modelId || modelId;
+    const cleanOverride = typeof modelOverride === "string" ? modelOverride.trim() : "";
+    const resolvedModel = cleanOverride && cleanOverride !== "cli-default"
+      ? cleanOverride
+      : (bot?.modelId || modelId);
     const resolvedCwd = workspacePath || bot?.defaultWorkspace || process.cwd();
 
     const turnReq = {

@@ -253,3 +253,27 @@ export function listCheckpoints(root, sessionId) {
     return [];
   }
 }
+
+/**
+ * Restore working tree files from a zero-pollution hidden checkpoint ref
+ * without moving HEAD or polluting git log.
+ */
+export function restoreCheckpoint(root, { sessionId, seq, ref: explicitRef } = {}) {
+  const absRoot = realpathSync(resolve(root));
+  if (!isGitRepo(absRoot)) throw new Error("Workspace is not a Git repository");
+  const safeSid = String(sessionId || "s").replace(/[^a-zA-Z0-9._-]/g, "_");
+  let targetRef = "";
+  if (typeof explicitRef === "string" && explicitRef.startsWith("refs/magpie-hub/checkpoints/")) {
+    targetRef = explicitRef.trim();
+  } else {
+    const safeSeq = Number(seq);
+    if (!Number.isInteger(safeSeq) || safeSeq < 0) throw new Error("Invalid checkpoint seq");
+    targetRef = `refs/magpie-hub/checkpoints/${safeSid}/${safeSeq}`;
+  }
+  if (!/^refs\/magpie-hub\/checkpoints\/[a-zA-Z0-9._-]+\/\d+$/.test(targetRef)) {
+    throw new Error("Invalid checkpoint ref");
+  }
+  const commitSha = runGit(absRoot, ["rev-parse", "--verify", targetRef]).trim();
+  runGit(absRoot, ["checkout", commitSha, "--", "."]);
+  return { ok: true, ref: targetRef, commitSha };
+}

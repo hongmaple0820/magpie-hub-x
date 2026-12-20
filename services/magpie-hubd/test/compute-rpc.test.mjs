@@ -13,8 +13,9 @@ import {
 } from "../../../packages/protocol/src/index.mjs";
 import { randomBytes } from "node:crypto";
 import { createHubServer } from "../src/hub-server.mjs";
+import { resolveHudLibDir } from "../src/hud-adapter.mjs";
 
-const HUD_LIB = "e:/project/maple/magpie-plugin-pack/plugins/magpie-hud/lib";
+const HUD_LIB = resolveHudLibDir();
 
 test("compute.quotas, compute.usage (all/gateway), and compute.intel serve real telemetry over E2EE", async () => {
   const dir = mkdtempSync(join(tmpdir(), "magpie-hubd-compute-"));

@@ -21,8 +21,9 @@ import {
   parseWristPacket,
   vibrationPatternForRisk,
 } from "../../../apps/wearable-vela/common/wrist-protocol.js";
+import { resolveHudLibDir } from "../src/hud-adapter.mjs";
 
-const HUD_LIB = "e:/project/maple/magpie-plugin-pack/plugins/magpie-hud/lib";
+const HUD_LIB = resolveHudLibDir();
 
 test("speakableText strips code blocks & tables and extractSpeakableChunks emits sentence chunks", () => {
   const cleaned = speakableText("请看结果：\n```js\nconst secret = 1;\n```\n| a | b |\n| - | - |\n详情见 https://example.com/a");

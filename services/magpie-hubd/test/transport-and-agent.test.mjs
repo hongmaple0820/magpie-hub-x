@@ -23,8 +23,9 @@ import {
 } from "../src/transport-manager.mjs";
 import { buildAgentCommand } from "../src/agent-hub.mjs";
 import { createHubServer } from "../src/hub-server.mjs";
+import { resolveHudLibDir } from "../src/hud-adapter.mjs";
 
-const HUD_LIB = "e:/project/maple/magpie-plugin-pack/plugins/magpie-hud/lib";
+const HUD_LIB = resolveHudLibDir();
 
 test("TransportManager classifies LAN vs Tailscale 100.64.0.0/10, ignores Clash/link-local, and protects SSH args", () => {
   const ifs = {

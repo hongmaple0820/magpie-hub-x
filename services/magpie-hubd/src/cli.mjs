@@ -19,7 +19,13 @@ if (cmd === "probe") {
   process.exit(0);
 }
 
-const hub = await createHubServer({ directHost, directPort, relayUrl, transportOptions });
+const hub = await createHubServer({
+  directHost,
+  directPort,
+  relayUrl,
+  transportOptions,
+  syncPcCollab: process.env.MAGPIE_HUBD_SYNC_PC_COLLAB !== "0",
+});
 const info = await hub.start();
 
 if (cmd === "pair") {

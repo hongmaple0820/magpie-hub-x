@@ -33,6 +33,7 @@ import {
   listWorktrees,
   readFilePreview,
   removeWorktree,
+  restoreCheckpoint,
   uploadChunk,
 } from "./workspace-manager.mjs";
 
@@ -46,6 +47,7 @@ export async function createHubServer({
   relayUrl = null,
   transportOptions = {},
   enableLoopbackMcp = true,
+  syncPcCollab = false,
   agentSpawnRunner,
   heartbeatMs = 5000,
 } = {}) {
@@ -68,16 +70,97 @@ export async function createHubServer({
   let mcpConfigPath = null;
   let cachedProbe = null;
   let cachedProbeAt = 0;
-  const PROBE_CACHE_TTL_MS = 15_000;
+  let probeRefreshScheduled = false;
+  const PROBE_CACHE_TTL_MS = 60_000;
+  const SNAPSHOT_TTL_MS = 1500;
+  const snapshotCache = new Map();
+  const snapshotInFlight = new Map();
+
+  function invalidateSnapshotCache() {
+    snapshotCache.clear();
+  }
+
+  async function buildSnapshot(period, scope, force = false) {
+    const cacheKey = `${period}|${scope}`;
+    const now = Date.now();
+    if (!force) {
+      const hit = snapshotCache.get(cacheKey);
+      if (hit && now - hit.at < SNAPSHOT_TTL_MS) {
+        return hit.data;
+      }
+      if (snapshotInFlight.has(cacheKey)) {
+        return snapshotInFlight.get(cacheKey);
+      }
+    }
+    const work = (async () => {
+      const [sess, quotas, inb, intel] = await Promise.all([
+        hud.listSessions(),
+        hud.listQuotas(),
+        inbox.getInbox(),
+        hud.getIntelSnapshot().catch(() => null),
+      ]);
+      const tokens = hud.tokenUsage(period, { scope });
+      const data = {
+        bootId,
+        seq: seqCounter,
+        snapshotAt: Date.now(),
+        hostId: registry.identity.hostId,
+        hostName: registry.identity.hostName,
+        fingerprint: registry.identity.fingerprint,
+        os: process.platform,
+        sessions: sess?.sessions ?? [],
+        totalSessions: sess?.total ?? 0,
+        activeTurns: agentHub.listActiveTurns(),
+        transportStatus: transport.getSanitizedStatus(),
+        quotas,
+        tokens,
+        intel,
+        inbox: inb,
+        bots: botGroup.listBots(),
+        groups: botGroup.listGroups(),
+        todos: hud.listTodos(),
+        notes: hud.listNotes({ archived: false }),
+        settings: hud.readSettings(),
+      };
+      snapshotCache.set(cacheKey, { at: Date.now(), data });
+      return data;
+    })();
+    snapshotInFlight.set(cacheKey, work);
+    try {
+      return await work;
+    } finally {
+      snapshotInFlight.delete(cacheKey);
+    }
+  }
+
+  function scheduleProbeRefresh() {
+    if (probeRefreshScheduled) return;
+    probeRefreshScheduled = true;
+    const t = setTimeout(() => {
+      probeRefreshScheduled = false;
+      try {
+        cachedProbe = transport.probe();
+        cachedProbeAt = Date.now();
+      } catch {}
+    }, 10);
+    t.unref?.();
+  }
 
   function getCachedProbe(force = false) {
     const now = Date.now();
-    if (!force && cachedProbe && now - cachedProbeAt < PROBE_CACHE_TTL_MS) {
+    if (force) {
+      cachedProbe = transport.probe();
+      cachedProbeAt = now;
       return cachedProbe;
     }
-    cachedProbe = transport.probe();
-    cachedProbeAt = now;
-    return cachedProbe;
+    if (cachedProbe) {
+      if (now - cachedProbeAt >= PROBE_CACHE_TTL_MS) {
+        scheduleProbeRefresh();
+      }
+      return cachedProbe;
+    }
+    scheduleProbeRefresh();
+    return null;
   }
 
   function broadcastEncrypted(event, data) {
@@ -139,30 +222,12 @@ export async function createHubServer({
           seq: seqCounter,
         };
 
-      case "hud.snapshot": {
-        const [sess, quotas, inb] = await Promise.all([
-          hud.listSessions(),
-          hud.listQuotas(),
-          inbox.getInbox(),
-        ]);
-        const tokens = hud.tokenUsage(params.period || "24h", { scope: params.scope || "all" });
-        const intel = await hud.getIntelSnapshot().catch(() => null);
-        return {
-          bootId,
-          seq: seqCounter,
-          sessions: sess?.sessions ?? [],
-          totalSessions: sess?.total ?? 0,
-          quotas,
-          tokens,
-          intel,
-          inbox: inb,
-          bots: botGroup.listBots(),
-          groups: botGroup.listGroups(),
-          todos: hud.listTodos(),
-          notes: hud.listNotes({ archived: false }),
-          settings: hud.readSettings(),
-        };
-      }
+      case "hud.snapshot":
+        return buildSnapshot(
+          params.period || "24h",
+          params.scope || "all",
+          Boolean(params.force),
+        );
 
       case "inbox.list":
         return inbox.getInbox();
@@ -177,6 +242,7 @@ export async function createHubServer({
           biometricVerified: Boolean(params.biometricVerified),
         });
         if (res?.ok) {
+          invalidateSnapshotCache();
           broadcastEncrypted("inbox.changed", await inbox.getInbox());
         }
         return res;
@@ -199,6 +265,7 @@ export async function createHubServer({
             title: String(params.text || params.client || "New Session").slice(0, 60),
             workspacePath: params.folder || "",
           });
+          invalidateSnapshotCache();
         }
         return res;
       }
@@ -206,20 +273,31 @@ export async function createHubServer({
       case "sessions.send": {
         const listing = await hud.listSessions();
         const messaging = hud.createMessaging();
-        return messaging.send(
+        const res = await messaging.send(
           { to: params.to, text: params.text, replyTo: params.replyTo },
           { allSessions: listing.sessions },
         );
+        invalidateSnapshotCache();
+        return res;
       }
 
-      case "sessions.register":
-        return botGroup.registerSession(params);
+      case "sessions.register": {
+        const r = botGroup.registerSession(params);
+        invalidateSnapshotCache();
+        return r;
+      }
 
-      case "sessions.fork":
-        return botGroup.forkSession(params);
+      case "sessions.fork": {
+        const r = botGroup.forkSession(params);
+        invalidateSnapshotCache();
+        return r;
+      }
 
-      case "sessions.delete":
-        return botGroup.deleteSessionRecord(params.sessionId);
+      case "sessions.delete": {
+        const r = botGroup.deleteSessionRecord(params.sessionId);
+        invalidateSnapshotCache();
+        return r;
+      }
 
       case "sessions.tree":
         return { tree: botGroup.getSessionTree() };
@@ -252,42 +330,86 @@ export async function createHubServer({
       case "workspaces.checkpoint.list":
         return { checkpoints: listCheckpoints(params.root, params.sessionId) };
 
+      case "workspaces.checkpoint.restore":
+        return restoreCheckpoint(params.root, params);
+
       // ── Multi-Bot & Multi-Group Collaboration ──
       case "bots.list":
         return { bots: botGroup.listBots() };
 
-      case "bots.create":
-        return { bot: botGroup.createBot(params) };
+      case "bots.create": {
+        const bot = botGroup.createBot(params);
+        if (syncPcCollab) hud.mirrorBotToPc?.(bot);
+        invalidateSnapshotCache();
+        return { bot };
+      }
 
-      case "bots.update":
-        return { bot: botGroup.updateBot(params.id, params.patch || {}) };
+      case "bots.update": {
+        const bot = botGroup.updateBot(params.id, params.patch || {});
+        invalidateSnapshotCache();
+        return { bot };
+      }
 
-      case "bots.delete":
-        return botGroup.deleteBot(params.id);
+      case "bots.delete": {
+        const r = botGroup.deleteBot(params.id);
+        invalidateSnapshotCache();
+        return r;
+      }
 
       case "groups.list":
         return { groups: botGroup.listGroups() };
 
-      case "groups.create":
-        return { group: botGroup.createGroup(params) };
+      case "groups.create": {
+        const group = botGroup.createGroup(params);
+        if (syncPcCollab) hud.mirrorGroupToPc?.(group);
+        invalidateSnapshotCache();
+        return { group };
+      }
 
-      case "groups.members.add":
-        return { group: botGroup.addGroupMember(params.groupId, params.botId) };
+      case "groups.dm": {
+        const group = botGroup.getOrCreateDmGroup(params.botId);
+        invalidateSnapshotCache();
+        return { group };
+      }
+
+      case "collab.sync_pc": {
+        const pcState = hud.getPcCollabState?.();
+        const pulled = pcState ? botGroup.syncFromExternal(pcState) : { importedBots: 0, importedGroups: 0 };
+        let pushedBots = 0;
+        let pushedGroups = 0;
+        for (const b of botGroup.listBots()) {
+          if (hud.mirrorBotToPc?.(b)) pushedBots += 1;
+        }
+        for (const g of botGroup.listGroups()) {
+          if (!String(g.id).startsWith("dm_") && hud.mirrorGroupToPc?.(g)) pushedGroups += 1;
+        }
+        invalidateSnapshotCache();
+        return { ok: true, ...pulled, pushedBots, pushedGroups, bots: botGroup.listBots(), groups: botGroup.listGroups() };
+      }
+
+      case "groups.members.add": {
+        const group = botGroup.addGroupMember(params.groupId, params.botId);
+        invalidateSnapshotCache();
+        return { group };
+      }
 
       case "groups.messages":
         return { messages: botGroup.listRoomMessages(params.groupId, params.limit || 100) };
 
       case "groups.post": {
         const res = botGroup.postRoomMessage(params);
+        invalidateSnapshotCache();
         broadcastEncrypted("room.message", { groupId: params.groupId, ...res });
         let dispatched = [];
         if (params.dispatch === true && Array.isArray(res.wakeTargets) && res.wakeTargets.length > 0) {
           const grp = botGroup.getGroup(params.groupId);
+          const modelOverride = typeof params.modelOverride === "string" ? params.modelOverride.trim() : null;
           dispatched = res.wakeTargets.map((botId) =>
             agentHub.sendTurn({
               sessionKey: `grp_${params.groupId}_bot_${botId}`,
               botId,
               groupId: params.groupId,
+              modelOverride,
               prompt: params.text,
               workspacePath: grp?.workspacePath || "",
               mcpConfigPath,
@@ -415,32 +537,91 @@ export async function createHubServer({
       // ── Todos, Notes, Devices & Settings ──
       case "todos.list":
         return hud.listTodos();
-      case "todos.add":
-        return hud.addTodo(params);
-      case "todos.toggle":
-        return hud.toggleTodo(params.id);
-      case "todos.delete":
-        return hud.deleteTodo(params.id);
-      case "todos.clear_done":
-        return hud.clearDoneTodos();
+      case "todos.add": {
+        const r = hud.addTodo(params);
+        invalidateSnapshotCache();
+        return r;
+      }
+      case "todos.toggle": {
+        const r = hud.toggleTodo(params.id);
+        invalidateSnapshotCache();
+        return r;
+      }
+      case "todos.delete": {
+        const r = hud.deleteTodo(params.id);
+        invalidateSnapshotCache();
+        return r;
+      }
+      case "todos.clear_done": {
+        const r = hud.clearDoneTodos();
+        invalidateSnapshotCache();
+        return r;
+      }
       case "notes.list":
         return hud.listNotes(params);
-      case "notes.add":
-        return hud.addNote(params);
-      case "notes.pin":
-        return hud.togglePinNote(params.id);
-      case "notes.archive":
-        return hud.toggleArchiveNote(params.id);
-      case "notes.delete":
-        return hud.deleteNote(params.id);
+      case "notes.add": {
+        const r = hud.addNote(params);
+        invalidateSnapshotCache();
+        return r;
+      }
+      case "notes.pin": {
+        const r = hud.togglePinNote(params.id);
+        invalidateSnapshotCache();
+        return r;
+      }
+      case "notes.archive": {
+        const r = hud.toggleArchiveNote(params.id);
+        invalidateSnapshotCache();
+        return r;
+      }
+      case "notes.delete": {
+        const r = hud.deleteNote(params.id);
+        invalidateSnapshotCache();
+        return r;
+      }
       case "devices.list":
         return { devices: registry.listDevices() };
-      case "devices.revoke":
-        return registry.revokeDevice(params.deviceId);
+      case "devices.revoke": {
+        const r = registry.revokeDevice(params.deviceId);
+        invalidateSnapshotCache();
+        return r;
+      }
       case "settings.get":
         return hud.readSettings();
-      case "settings.update":
-        return hud.writeSettings(params);
+      case "settings.update": {
+        const r = hud.writeSettings(params);
+        invalidateSnapshotCache();
+        broadcastEncrypted("settings.changed", { settings: r });
+        return r;
+      }
+      case "host.control": {
+        const patch = {};
+        if (typeof params.enabled === "boolean") patch.enabled = params.enabled;
+        if (params.hudMode === "bar" || params.hudMode === "notch") {
+          patch.hudMode = params.hudMode;
+          patch.notch = params.hudMode === "notch";
+        }
+        if (typeof params.position === "string" && params.position.trim()) {
+          patch.position = params.position.trim();
+        }
+        if (typeof params.edgeAutoOrient === "boolean") patch.edgeAutoOrient = params.edgeAutoOrient;
+        if (typeof params.privacyMode === "boolean") patch.privacyMode = params.privacyMode;
+        if (typeof params.opacity === "number") patch.opacity = params.opacity;
+        if (params.pet && typeof params.pet === "object") {
+          const petPatch = {};
+          if (typeof params.pet.enabled === "boolean") petPatch.enabled = params.pet.enabled;
+          if (typeof params.pet.skin === "string" && params.pet.skin.trim()) petPatch.skin = params.pet.skin.trim();
+          if (typeof params.pet.sleep === "boolean") petPatch.sleep = params.pet.sleep;
+          if (typeof params.pet.freeFlight === "boolean") petPatch.freeFlight = params.pet.freeFlight;
+          if (typeof params.pet.flightMode === "string") petPatch.flightMode = params.pet.flightMode;
+          if (typeof params.pet.autoBubble === "boolean") petPatch.autoBubble = params.pet.autoBubble;
+          patch.pet = petPatch;
+        }
+        const nextSettings = hud.writeSettings(patch);
+        invalidateSnapshotCache();
+        broadcastEncrypted("settings.changed", { settings: nextSettings });
+        return { ok: true, hostId: registry.identity.hostId, settings: nextSettings };
+      }
 
       default:
         throw Object.assign(new Error(`Unknown RPC method: ${method}`), { code: "METHOD_NOT_FOUND" });
@@ -700,6 +881,7 @@ export async function createHubServer({
           (code, reason) => ws.close(code, reason),
         );
         ws.on("message", (data) => sess.onWireMessage(typeof data === "string" ? data : data.toString("utf8")));
+        ws.on("error", () => sess.cleanup());
         ws.on("close", () => sess.cleanup());
       },
     });
@@ -729,6 +911,12 @@ export async function createHubServer({
     );
 
     hud.beat();
+    if (syncPcCollab) {
+      try {
+        const pcState = hud.getPcCollabState?.();
+        if (pcState) botGroup.syncFromExternal(pcState);
+      } catch { /* non-fatal */ }
+    }
     // 异步预热一次传输探针缓存，确保 /local/status 首包毫秒级响应且不阻塞启动
     const warmTimer = setTimeout(() => {
       try { getCachedProbe(true); } catch {}

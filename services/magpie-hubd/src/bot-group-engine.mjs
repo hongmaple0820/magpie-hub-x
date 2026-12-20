@@ -236,6 +236,99 @@ export class BotGroupEngine {
     return this.db.prepare("SELECT id FROM groups WHERE paused = 1 ORDER BY created_at ASC").all().map((r) => this.getGroup(r.id));
   }
 
+  getOrCreateDmGroup(botId) {
+    const bot = this.getBot(botId);
+    if (!bot) throw new Error("Bot not found");
+    const dmId = `dm_${bot.id}`;
+    const existing = this.getGroup(dmId);
+    if (existing) return existing;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.prepare(`
+        INSERT INTO groups (id, name, workspace_path, isolation_mode, admin_bot_id, dispatch_policy, announcement, paused, created_at)
+        VALUES (?, ?, ?, 'shared-dir', ?, 'broadcast', 'DM', 0, ?)
+      `).run(dmId, bot.name, bot.defaultWorkspace || ".", bot.id, Date.now());
+      this.db.prepare("INSERT OR IGNORE INTO group_members (group_id, bot_id, position) VALUES (?, ?, 0)").run(dmId, bot.id);
+      this.db.exec("COMMIT");
+    } catch (err) {
+      try { this.db.exec("ROLLBACK"); } catch {}
+      throw err;
+    }
+    return this.getGroup(dmId);
+  }
+
+  syncFromExternal({ bots = [], groups = [] } = {}) {
+    let importedBots = 0;
+    let importedGroups = 0;
+    const existingBots = this.listBots();
+    const botById = new Map(existingBots.map((b) => [b.id, b]));
+    const botByName = new Map(existingBots.map((b) => [b.name.toLowerCase(), b]));
+    const extIdToLocalId = new Map();
+
+    for (const b of bots) {
+      if (!b?.id || !b?.name) continue;
+      const existing = botById.get(b.id) || botByName.get(String(b.name).toLowerCase());
+      if (existing) {
+        extIdToLocalId.set(b.id, existing.id);
+        continue;
+      }
+      try {
+        const created = this.createBot({
+          id: b.id,
+          name: b.name,
+          engine: b.engine || "claude",
+          role: b.role || "developer",
+          modelId: b.modelId || "cli-default",
+          thinkingLevel: b.thinkingLevel || "default",
+          permissionPreset: b.permissionPreset || "default",
+          defaultWorkspace: b.defaultWorkspace || "",
+          systemPrompt: b.systemPrompt || "",
+          privateIsolated: Boolean(b.privateIsolated),
+        });
+        botById.set(created.id, created);
+        botByName.set(created.name.toLowerCase(), created);
+        extIdToLocalId.set(b.id, created.id);
+        importedBots += 1;
+      } catch { /* skip incompatible entries */ }
+    }
+
+    const existingGroups = this.listGroups();
+    const grpById = new Map(existingGroups.map((g) => [g.id, g]));
+    const grpByName = new Map(existingGroups.map((g) => [g.name.toLowerCase(), g]));
+
+    for (const g of groups) {
+      if (!g?.id || !g?.name) continue;
+      if (grpById.has(g.id) || grpByName.has(String(g.name).toLowerCase())) continue;
+      try {
+        const validMembers = (Array.isArray(g.memberBotIds) ? g.memberBotIds : [])
+          .map((bid) => extIdToLocalId.get(bid) || bid)
+          .filter((bid) => {
+            const bot = this.getBot(bid);
+            return Boolean(bot && (!bot.privateIsolated || g.kind === "dm"));
+          });
+        if (g.kind === "dm" && validMembers.length === 1) {
+          const dm = this.getOrCreateDmGroup(validMembers[0]);
+          grpById.set(dm.id, dm);
+          grpByName.set(dm.name.toLowerCase(), dm);
+          importedGroups += 1;
+        } else {
+          const created = this.createGroup({
+            id: g.id,
+            name: g.name,
+            workspacePath: g.workspacePath || ".",
+            isolationMode: g.isolationMode === "git-worktree" ? "per-bot-worktree" : "shared-dir",
+            dispatchPolicy: g.dispatchPolicy || "mentions",
+            memberBotIds: [...new Set(validMembers)],
+          });
+          grpById.set(created.id, created);
+          grpByName.set(created.name.toLowerCase(), created);
+          importedGroups += 1;
+        }
+      } catch { /* skip incompatible entries */ }
+    }
+    return { importedBots, importedGroups };
+  }
+
   addGroupMember(groupId, botId) {
     const grp = this.getGroup(groupId);
     if (!grp) throw new Error("Group not found");
