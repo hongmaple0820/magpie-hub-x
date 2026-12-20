@@ -62,17 +62,24 @@ function utf8Decode(bytes: Uint8Array): string {
 
 function randomBytes32(): Uint8Array {
   const out = new Uint8Array(32)
+  const gObj = typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>) : null
+  const webCrypto = gObj != null ? (gObj['crypto'] as { getRandomValues?: (arr: Uint8Array) => Uint8Array } | undefined) : undefined
+  if (webCrypto != null && typeof webCrypto.getRandomValues === 'function') {
+    webCrypto.getRandomValues(out)
+    return out
+  }
+  const wxObj = gObj != null ? (gObj['wx'] as { getRandomValues?: (arr: Uint8Array) => Uint8Array } | undefined) : undefined
+  if (wxObj != null && typeof wxObj.getRandomValues === 'function') {
+    wxObj.getRandomValues(out)
+    return out
+  }
   // #ifdef MP-WEIXIN
-  const gCrypto = (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function')
-    ? crypto
-    : ((typeof wx !== 'undefined' && typeof wx.getRandomValues === 'function') ? wx : null)
-  if (gCrypto != null) {
-    gCrypto.getRandomValues(out)
+  if (typeof wx !== 'undefined' && typeof wx.getRandomValues === 'function') {
+    wx.getRandomValues(out)
     return out
   }
   // #endif
-  for (let i = 0; i < 32; i++) out[i] = Math.floor(Math.random() * 256)
-  return out
+  throw new Error('CSPRNG unavailable: crypto.getRandomValues required for E2EE key generation')
 }
 
 const SHA_K = [
@@ -363,7 +370,10 @@ const sessions = new Map<string, { sendKey: Uint8Array; recvKey: Uint8Array; sen
 export function ensureClientIdentity(): ClientIdentity {
   let deviceId = (uni.getStorageSync('magpie_device_id') as string) || ''
   if (deviceId === '') {
-    deviceId = 'wx_' + Date.now().toString(36)
+    const rb = randomBytes32()
+    let hex = ''
+    for (let i = 0; i < 4; i++) hex += rb[i].toString(16).padStart(2, '0')
+    deviceId = 'mh_' + Date.now().toString(36) + '_' + hex
     uni.setStorageSync('magpie_device_id', deviceId)
   }
   let staticPrivB64 = (uni.getStorageSync('magpie_static_priv') as string) || ''

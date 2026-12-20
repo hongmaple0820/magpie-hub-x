@@ -1,74 +1,145 @@
 <template>
   <view class="page-wrap" :style="{ paddingTop: safeTopPx + 'px' }">
-    <!-- 顶部多主机胶囊栏（自动避让状态栏与小程序胶囊） -->
     <view class="top-bar" :style="{ paddingRight: (16 + capsuleRightPx) + 'px' }">
-      <view class="host-pill" @click="goPair">
-        <view class="host-dot" :class="{ online: activeHostOnline }"></view>
+      <view class="host-pill" @click="onHostTap">
+        <view class="host-dot" :class="hostDotClass"></view>
         <text class="host-name">{{ activeHostLabel }}</text>
-        <text class="host-meta tabular-nums">{{ activeHostMeta }}</text>
+        <text class="host-meta tabular-nums" :class="{ online: activeHostOnline }">{{ activeHostMeta }}</text>
       </view>
-      <button class="voice-btn" @click="goVoiceCall">语音中枢</button>
+      <view class="top-acts">
+        <button v-if="hosts.length > 0" class="icon-pill" :disabled="loading" @click="onRefresh">
+          {{ loading ? '同步中' : '刷新' }}
+        </button>
+        <button class="voice-btn" @click="goVoiceCall">语音</button>
+      </view>
     </view>
 
+    <HostSwitcher />
     <MiniIsland />
 
-    <!-- 实时 Agent 平台状态胶囊栏（一眼辨识哪个平台在运行/待批） -->
     <scroll-view v-if="agentChips.length > 0" class="agent-strip" scroll-x="true">
       <view class="agent-strip-inner">
         <view
           v-for="chip in agentChips"
           :key="chip.id"
           class="agent-chip"
-          :style="{ borderColor: chip.waiting > 0 ? '#f59e0b' : (chip.running > 0 ? '#22c55e' : chip.color) }"
+          :style="{ borderColor: chip.waiting > 0 ? 'rgba(245,158,11,0.55)' : (chip.running > 0 ? 'rgba(45,212,160,0.45)' : 'rgba(255,255,255,0.1)') }"
           @click="openSessions"
         >
           <view class="ac-badge" :style="{ backgroundColor: chip.color }">
             <text class="ac-glyph">{{ chip.glyph }}</text>
           </view>
           <text class="ac-name">{{ chip.short }}</text>
-          <text v-if="chip.waiting > 0" class="ac-st warn tabular-nums">待批{{ chip.waiting }}</text>
-          <text v-else-if="chip.running > 0" class="ac-st ok tabular-nums">跑{{ chip.running }}</text>
+          <text v-if="chip.waiting > 0" class="ac-st warn tabular-nums">待批 {{ chip.waiting }}</text>
+          <text v-else-if="chip.running > 0" class="ac-st ok tabular-nums">运行 {{ chip.running }}</text>
           <text v-else class="ac-st idle tabular-nums">{{ chip.total }}</text>
         </view>
       </view>
     </scroll-view>
 
     <scroll-view class="scroll-body" scroll-y="true">
-      <!-- 未配对引导卡（零假数据原则：绝不编造假会话/假额度） -->
       <view v-if="hosts.length === 0" class="mh-card onboard">
-        <text class="onboard-title">扫码绑定你的第一台电脑主机</text>
-        <text class="onboard-desc">通过 E2EE 端到端加密穿透连接，远程审批 Claude Code / Codex / Gemini，管理多 Bot 群聊与工作区。</text>
-        <button class="primary-btn" @click="goPair">立即扫码配对</button>
-      </view>
-
-      <!-- 需要你（Needs You）审批与异常处置流 -->
-      <view v-if="inbox.length > 0" class="section">
-        <text class="sec-title tabular-nums">需要你处理 ({{ inbox.length }})</text>
-        <AskCard v-for="it in inbox" :key="it.id" :item="it" />
-      </view>
-
-      <!-- KPI 矩阵 -->
-      <view class="kpi-grid">
-        <view class="mh-card kpi-item">
-          <text class="kpi-k">在跑会话</text>
-          <text class="kpi-v ok tabular-nums">{{ runningCount }}</text>
+        <view class="onboard-head">
+          <view class="brand-mark">
+            <view class="bm-wing"></view>
+          </view>
+          <view class="onboard-copy">
+            <text class="onboard-title">绑定受控主机</text>
+            <text class="onboard-sub">端到端加密接入本地 Agent 指挥台</text>
+          </view>
         </view>
-        <view class="mh-card kpi-item">
+        <view class="onboard-acts">
+          <button class="primary-btn" @click="goPair">扫码或粘贴配对</button>
+          <button class="ghost-btn" @click="openIntel">先看 8 家重置监控</button>
+        </view>
+      </view>
+
+      <view v-else-if="!activeHostOnline && hubStore.hostScope !== 'all'" class="mh-card offline-bar">
+        <view class="offline-info">
+          <text class="offline-title">{{ focusHost?.connState === 'reconnecting' ? '正在重连主机' : '主机当前离线' }}</text>
+          <text v-if="hubStore.lastError !== ''" class="offline-err">{{ hubStore.lastError }}</text>
+        </view>
+        <button class="reconn-btn" @click="onReconnect">重连</button>
+      </view>
+
+      <!-- 选中主机时直控该电脑的桌面 HUD 形态与桌面小鹊 -->
+      <view v-if="focusHost != null && focusHost.online && focusSettings != null" class="mh-card ctrl-card">
+        <view class="ctrl-head">
+          <text class="ctrl-title">{{ focusHost.hostName }} · 桌面远控</text>
+          <text class="ctrl-tag">{{ focusSettings.hudMode === 'notch' ? '刘海' : (focusSettings.position === 'left' || focusSettings.position === 'right' ? '竖条 44px' : '横条') }}</text>
+        </view>
+        <view class="ctrl-row">
+          <text class="ctrl-k">PC HUD</text>
+          <view class="ctrl-pills">
+            <text
+              class="c-pill"
+              :class="{ on: focusSettings.hudMode === 'bar' && focusSettings.position !== 'left' && focusSettings.position !== 'right' }"
+              @click="applyPcHud('bar', 'top-center')"
+            >横条</text>
+            <text
+              class="c-pill"
+              :class="{ on: focusSettings.hudMode === 'notch' }"
+              @click="applyPcHud('notch', 'top-center')"
+            >刘海</text>
+            <text
+              class="c-pill"
+              :class="{ on: focusSettings.hudMode === 'bar' && focusSettings.position === 'left' }"
+              @click="applyPcHud('bar', 'left')"
+            >左竖</text>
+            <text
+              class="c-pill"
+              :class="{ on: focusSettings.hudMode === 'bar' && focusSettings.position === 'right' }"
+              @click="applyPcHud('bar', 'right')"
+            >右竖</text>
+          </view>
+        </view>
+        <view class="ctrl-row last">
+          <text class="ctrl-k">PC 小鹊</text>
+          <view class="ctrl-pills">
+            <text class="c-pill" :class="{ on: focusSettings.petEnabled }" @click="togglePcPetEnabled">
+              {{ focusSettings.petEnabled ? '开启中' : '已关闭' }}
+            </text>
+            <text class="c-pill" :class="{ on: focusSettings.petSleep }" @click="togglePcPetSleep">
+              {{ focusSettings.petSleep ? '休眠中' : '活跃' }}
+            </text>
+            <text class="c-pill" :class="{ on: focusSettings.privacyMode }" @click="togglePcPrivacy">
+              {{ focusSettings.privacyMode ? '已脱敏' : '脱敏' }}
+            </text>
+          </view>
+        </view>
+      </view>
+
+      <view v-if="inbox.length > 0" class="section">
+        <view class="sec-hdr">
+          <text class="sec-title">待批事项</text>
+          <text class="sec-count tabular-nums">{{ inbox.length }}</text>
+        </view>
+        <AskCard v-for="it in inbox" :key="it.id + (it.hostId ?? '')" :item="it" />
+      </view>
+
+      <view class="kpi-grid">
+        <view class="mh-card kpi-item" @click="openSessions">
+          <text class="kpi-k">运行会话</text>
+          <text class="kpi-v tabular-nums" :class="{ ok: runningCount > 0 }">{{ runningCount }}</text>
+        </view>
+        <view class="mh-card kpi-item" @click="openSessions">
           <text class="kpi-k">待批事项</text>
           <text class="kpi-v tabular-nums" :class="{ warn: inbox.length > 0 }">{{ inbox.length }}</text>
         </view>
-        <view class="mh-card kpi-item">
-          <text class="kpi-k">纳管主机</text>
-          <text class="kpi-v tabular-nums">{{ hosts.length }}</text>
+        <view class="mh-card kpi-item" @click="openProfile">
+          <text class="kpi-k">在线主机</text>
+          <text class="kpi-v tabular-nums">{{ onlineHostsCount }}/{{ hosts.length }}</text>
         </view>
       </view>
 
-      <!-- 算力交接热敏小票 -->
       <ThermalReceipt
         :host-name="activeHostLabel"
         :sessions-count="sessions.length"
         :running-count="runningCount"
         :pending-count="inbox.length"
+        :online="activeHostOnline"
+        :track="focusHost?.activeTrack ?? ''"
+        :latency-ms="focusHost?.latencyMs ?? 0"
       />
     </scroll-view>
   </view>
@@ -76,9 +147,16 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { hubStore } from '../../stores/hub'
+import {
+  hubStore,
+  reconnectActiveHost,
+  refreshActiveHost,
+  resolveTargetHostId,
+  updateRemoteHostControl,
+} from '../../stores/hub'
 import { agentBrand } from '../../utils/agents'
 import { capsuleRightPx, safeTopPx } from '../../utils/layout'
+import HostSwitcher from '../../components/HostSwitcher.uvue'
 import MiniIsland from '../../components/MiniIsland.uvue'
 import AskCard from '../../components/AskCard.uvue'
 import ThermalReceipt from '../../components/ThermalReceipt.uvue'
@@ -96,15 +174,40 @@ type AgentChipSummary = {
 const hosts = computed(() => hubStore.hosts)
 const inbox = computed(() => hubStore.inbox)
 const sessions = computed(() => hubStore.sessions)
+const loading = computed(() => hubStore.loading)
 const runningCount = computed(() => hubStore.sessions.filter((s) => s.state === 'running').length)
+const onlineHostsCount = computed(() => hubStore.hosts.filter((h) => h.online).length)
 
-const activeHost = computed(() => hubStore.hosts.find((x) => x.hostId === hubStore.activeHostId) ?? null)
-const activeHostOnline = computed(() => activeHost.value?.online ?? false)
-const activeHostLabel = computed(() => activeHost.value != null ? activeHost.value.hostName : '未配对主机')
+const focusHost = computed(() => {
+  const hid = resolveTargetHostId()
+  return hubStore.hosts.find((x) => x.hostId === hid) ?? null
+})
+const focusSettings = computed(() => {
+  const h = focusHost.value
+  return h != null ? (hubStore.hostData[h.hostId]?.settings ?? null) : null
+})
+const activeHostOnline = computed(() => {
+  if (hubStore.hostScope === 'all') return onlineHostsCount.value > 0
+  return focusHost.value?.online ?? false
+})
+const activeHostLabel = computed(() => {
+  if (hubStore.hosts.length === 0) return '未配对主机'
+  if (hubStore.hostScope === 'all' && hubStore.hosts.length > 1) return `全部主机 (${hubStore.hosts.length})`
+  return focusHost.value != null ? focusHost.value.hostName : '未配对主机'
+})
 const activeHostMeta = computed(() => {
-  const h = activeHost.value
-  if (h == null) return '点击扫码'
-  return h.online ? `${h.activeTrack} · ${h.latencyMs}ms` : '离线'
+  if (hubStore.hosts.length === 0) return '去配对'
+  if (hubStore.hostScope === 'all' && hubStore.hosts.length > 1) return `${onlineHostsCount.value} 在线`
+  const h = focusHost.value
+  if (h == null) return '去配对'
+  if (h.online) return h.latencyMs > 0 ? `${h.activeTrack} ${h.latencyMs}ms` : h.activeTrack
+  return h.connState === 'reconnecting' ? '重连中' : '离线'
+})
+const hostDotClass = computed(() => {
+  if (hubStore.hosts.length === 0) return ''
+  if (activeHostOnline.value) return 'online'
+  if (focusHost.value?.connState === 'reconnecting' || focusHost.value?.connState === 'connecting') return 'reconn'
+  return 'offline'
 })
 
 const agentChips = computed((): AgentChipSummary[] => {
@@ -126,6 +229,58 @@ const agentChips = computed((): AgentChipSummary[] => {
   return out
 })
 
+function applyPcHud(hudMode: string, position: string) {
+  const h = focusHost.value
+  if (h == null) return
+  updateRemoteHostControl(h.hostId, { hudMode, position, edgeAutoOrient: true }, (ok, err) => {
+    uni.showToast({ title: ok ? '已更新电脑 HUD' : (err || '操作失败'), icon: 'none' })
+  })
+}
+
+function togglePcPetEnabled() {
+  const h = focusHost.value
+  const st = focusSettings.value
+  if (h == null || st == null) return
+  updateRemoteHostControl(h.hostId, { pet: { enabled: !st.petEnabled } }, (ok, err) => {
+    uni.showToast({ title: ok ? (!st.petEnabled ? '已开启电脑小鹊' : '已关闭电脑小鹊') : (err || '操作失败'), icon: 'none' })
+  })
+}
+
+function togglePcPetSleep() {
+  const h = focusHost.value
+  const st = focusSettings.value
+  if (h == null || st == null) return
+  updateRemoteHostControl(h.hostId, { pet: { sleep: !st.petSleep } }, (ok, err) => {
+    uni.showToast({ title: ok ? (!st.petSleep ? '电脑小鹊已休眠' : '已唤醒电脑小鹊') : (err || '操作失败'), icon: 'none' })
+  })
+}
+
+function togglePcPrivacy() {
+  const h = focusHost.value
+  const st = focusSettings.value
+  if (h == null || st == null) return
+  updateRemoteHostControl(h.hostId, { privacyMode: !st.privacyMode }, (ok, err) => {
+    uni.showToast({ title: ok ? '已切换电脑脱敏' : (err || '操作失败'), icon: 'none' })
+  })
+}
+
+function onHostTap() {
+  if (hosts.value.length === 0) goPair()
+  else openProfile()
+}
+
+function onRefresh() {
+  if (!activeHostOnline.value) {
+    reconnectActiveHost()
+    return
+  }
+  refreshActiveHost(true)
+}
+
+function onReconnect() {
+  reconnectActiveHost()
+}
+
 function goPair() {
   uni.navigateTo({ url: '/pages/pair/index' })
 }
@@ -137,6 +292,14 @@ function goVoiceCall() {
 function openSessions() {
   uni.switchTab({ url: '/pages/sessions/index' })
 }
+
+function openIntel() {
+  uni.switchTab({ url: '/pages/compute/index' })
+}
+
+function openProfile() {
+  uni.switchTab({ url: '/pages/profile/index' })
+}
 </script>
 
 <style lang="scss" scoped>
@@ -144,53 +307,82 @@ function openSessions() {
   display: flex;
   flex-direction: column;
   height: 100%;
+  background-color: #0d0f12;
 }
 .top-bar {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 16px;
+  padding: 6px 16px 6px;
 }
 .host-pill {
-  background-color: #1c1d22;
+  background-color: #14171d;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 999px;
-  padding: 5px 11px;
+  padding: 6px 12px;
   display: flex;
   flex-direction: row;
   align-items: center;
+  max-width: 66%;
 }
 .host-dot {
   width: 7px;
   height: 7px;
   border-radius: 4px;
-  background-color: #64748b;
-  margin-right: 6px;
+  background-color: #556070;
+  margin-right: 7px;
+  flex-shrink: 0;
 }
-.host-dot.online {
-  background-color: #22c55e;
-}
+.host-dot.online { background-color: #2dd4a0; }
+.host-dot.reconn { background-color: #f59e0b; }
+.host-dot.offline { background-color: #f43f5e; }
 .host-name {
-  color: #eef1f7;
+  color: #f1f4f8;
   font-size: 13px;
   font-weight: 700;
   margin-right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .host-meta {
-  color: #22c55e;
+  color: #768092;
   font-size: 11px;
+  flex-shrink: 0;
+}
+.host-meta.online { color: #2bc4d8; }
+.top-acts {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.icon-pill {
+  height: 30px;
+  line-height: 30px;
+  background-color: #14171d;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #c5ccd8;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 0 11px;
+  margin-right: 6px;
 }
 .voice-btn {
-  background-color: rgba(94, 162, 255, 0.16);
-  color: #5ea2ff;
+  height: 30px;
+  line-height: 30px;
+  background-color: rgba(43, 196, 216, 0.14);
+  border: 1px solid rgba(43, 196, 216, 0.28);
+  color: #2bc4d8;
   font-size: 12px;
+  font-weight: 700;
   border-radius: 999px;
   padding: 0 12px;
 }
 .agent-strip {
   width: 100%;
-  padding: 2px 0 4px;
+  padding: 2px 0 6px;
 }
 .agent-strip-inner {
   display: flex;
@@ -201,12 +393,13 @@ function openSessions() {
   display: flex;
   flex-direction: row;
   align-items: center;
-  background-color: #1c1d22;
+  background-color: #14171d;
   border-width: 1px;
   border-style: solid;
   border-radius: 999px;
-  padding: 3px 8px 3px 4px;
+  padding: 4px 9px 4px 5px;
   margin-right: 6px;
+  flex-shrink: 0;
 }
 .ac-badge {
   width: 18px;
@@ -217,71 +410,59 @@ function openSessions() {
   justify-content: center;
   margin-right: 5px;
 }
-.ac-glyph {
-  color: #ffffff;
-  font-size: 8px;
-  font-weight: 800;
+.ac-glyph { color: #ffffff; font-size: 8px; font-weight: 800; }
+.ac-name { color: #f1f4f8; font-size: 11px; font-weight: 600; margin-right: 5px; }
+.ac-st { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+.ac-st.ok { background-color: rgba(45, 212, 160, 0.14); color: #2dd4a0; }
+.ac-st.warn { background-color: rgba(245, 158, 11, 0.16); color: #f59e0b; }
+.ac-st.idle { background-color: #1b1f27; color: #768092; }
+.scroll-body { flex: 1; padding: 4px 16px 18px; }
+.onboard { border-color: rgba(43, 196, 216, 0.24); background-color: #12171f; }
+.onboard-head { display: flex; flex-direction: row; align-items: center; margin-bottom: 14px; }
+.brand-mark {
+  width: 38px; height: 38px; border-radius: 10px;
+  background-color: #162430; border: 1px solid rgba(43, 196, 216, 0.4);
+  display: flex; align-items: center; justify-content: center; margin-right: 12px; flex-shrink: 0;
 }
-.ac-name {
-  color: #eef1f7;
-  font-size: 11px;
-  font-weight: 700;
-  margin-right: 5px;
-}
-.ac-st {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 999px;
-}
-.ac-st.ok { background-color: rgba(34, 197, 94, 0.18); color: #22c55e; }
-.ac-st.warn { background-color: rgba(245, 158, 11, 0.2); color: #f59e0b; }
-.ac-st.idle { background-color: #24262d; color: #8b93a5; }
-.scroll-body {
-  flex: 1;
-  padding: 8px 16px;
-}
-.onboard-title {
-  font-size: 16px;
-  font-weight: 700;
-  color: #eef1f7;
-  margin-bottom: 6px;
-}
-.onboard-desc {
-  font-size: 12px;
-  color: #8b93a5;
-  margin-bottom: 12px;
-}
+.bm-wing { width: 18px; height: 10px; border-radius: 10px 2px 10px 2px; background-color: #2bc4d8; }
+.onboard-copy { display: flex; flex-direction: column; }
+.onboard-title { font-size: 16px; font-weight: 700; color: #f1f4f8; }
+.onboard-sub { font-size: 12px; color: #768092; margin-top: 3px; }
+.onboard-acts { display: flex; flex-direction: column; }
 .primary-btn {
-  background-color: #5ea2ff;
-  color: #0b0c0e;
-  font-weight: 700;
-  border-radius: 10px;
+  width: 100%; height: 40px; line-height: 40px;
+  background-color: #2bc4d8; color: #061317; font-size: 13px; font-weight: 700; border-radius: 10px;
 }
-.sec-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: #f59e0b;
-  margin-bottom: 8px;
+.ghost-btn {
+  width: 100%; height: 36px; line-height: 36px; margin-top: 8px;
+  background-color: #1b1f27; border: 1px solid rgba(255,255,255,0.09); color: #c5ccd8; font-size: 12px; font-weight: 600; border-radius: 9px;
 }
-.kpi-grid {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
+.ctrl-card { padding: 12px 14px; border-color: rgba(43, 196, 216, 0.22); }
+.ctrl-head { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.ctrl-title { font-size: 13px; font-weight: 700; color: #f1f4f8; }
+.ctrl-tag { font-size: 10px; font-weight: 700; color: #2bc4d8; background-color: rgba(43, 196, 216, 0.12); padding: 2px 7px; border-radius: 999px; }
+.ctrl-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.ctrl-row.last { border-bottom-width: 0; padding-bottom: 0; }
+.ctrl-k { font-size: 12px; color: #768092; font-weight: 600; flex-shrink: 0; margin-right: 8px; }
+.ctrl-pills { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: flex-end; }
+.c-pill { font-size: 11px; font-weight: 600; color: #c5ccd8; background-color: #101318; border: 1px solid rgba(255,255,255,0.09); border-radius: 7px; padding: 4px 9px; margin-left: 5px; }
+.c-pill.on { background-color: rgba(43, 196, 216, 0.16); border-color: #2bc4d8; color: #2bc4d8; font-weight: 700; }
+.offline-bar {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between;
+  border-color: rgba(245, 158, 11, 0.35); background-color: rgba(245, 158, 11, 0.06);
 }
-.kpi-item {
-  width: 31%;
-}
-.kpi-k {
-  font-size: 11px;
-  color: #8b93a5;
-}
-.kpi-v {
-  font-size: 20px;
-  font-weight: 800;
-  color: #eef1f7;
-  margin-top: 4px;
-}
-.kpi-v.ok { color: #22c55e; }
+.offline-info { display: flex; flex-direction: column; flex: 1; margin-right: 10px; }
+.offline-title { font-size: 13px; font-weight: 700; color: #f59e0b; }
+.offline-err { font-size: 11px; color: #c5ccd8; margin-top: 2px; }
+.reconn-btn { height: 30px; line-height: 30px; background-color: rgba(245, 158, 11, 0.18); color: #f59e0b; font-size: 12px; font-weight: 700; border-radius: 8px; padding: 0 12px; }
+.section { margin-bottom: 6px; }
+.sec-hdr { display: flex; flex-direction: row; align-items: center; justify-content: space-between; margin: 4px 2px 8px; }
+.sec-title { font-size: 12px; font-weight: 700; letter-spacing: 0.4px; color: #f59e0b; }
+.sec-count { font-size: 11px; font-weight: 700; color: #f59e0b; background-color: rgba(245, 158, 11, 0.14); padding: 1px 7px; border-radius: 999px; }
+.kpi-grid { display: flex; flex-direction: row; justify-content: space-between; }
+.kpi-item { width: 31.6%; padding: 12px 10px; display: flex; flex-direction: column; }
+.kpi-k { font-size: 11px; color: #768092; }
+.kpi-v { font-size: 20px; font-weight: 800; color: #f1f4f8; margin-top: 6px; }
+.kpi-v.ok { color: #2dd4a0; }
 .kpi-v.warn { color: #f59e0b; }
 </style>

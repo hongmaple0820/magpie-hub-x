@@ -1,25 +1,49 @@
 <template>
   <view class="pair-wrap">
     <view class="mh-card">
-      <text class="title">扫码绑定受控电脑</text>
-      <text class="desc">在电脑终端运行 node services/magpie-hubd/src/cli.mjs start 获取一次性配对二维码或 URI。</text>
-      <button class="scan-btn" @click="scanQr">调用相机扫码配对</button>
+      <text class="title">粘贴配对链接</text>
+      <textarea
+        v-model="manualUri"
+        class="uri-input"
+        placeholder="magpie://pair?v=1&code=..."
+        :maxlength="4096"
+      />
+      <view v-if="parsedPreview != null" class="preview-box">
+        <view class="pv-row">
+          <text class="pv-k">主机</text>
+          <text class="pv-v">{{ parsedPreview.hostName }}</text>
+        </view>
+        <view class="pv-row">
+          <text class="pv-k">指纹</text>
+          <text class="pv-v mono">{{ parsedPreview.fingerprint || parsedPreview.hostId }}</text>
+        </view>
+        <view class="pv-row">
+          <text class="pv-k">通道</text>
+          <text class="pv-v tabular-nums">{{ parsedPreview.candidates.length }} 条候选</text>
+        </view>
+      </view>
+      <view class="btn-row">
+        <button class="ghost-btn" @click="pasteFromClipboard">粘贴</button>
+        <button class="bind-btn" :disabled="pairing" @click="submitUri">
+          {{ pairing ? '握手中' : '建立加密配对' }}
+        </button>
+      </view>
     </view>
 
+    <!-- #ifndef H5 -->
     <view class="mh-card">
-      <text class="title">或粘贴配对链接 (magpie://pair?...)</text>
-      <textarea v-model="manualUri" class="uri-input" placeholder="粘贴 magpie://pair?v=1&code=..." />
-      <button class="bind-btn" @click="submitUri">建立 E2EE 加密配对</button>
+      <text class="title">相机扫码</text>
+      <button class="scan-btn" :disabled="pairing" @click="scanQr">扫描电脑端二维码</button>
     </view>
+    <!-- #endif -->
 
     <!-- #ifdef MP-WEIXIN -->
     <view v-if="isMpDevelop" class="mh-card dev-card">
       <view class="dev-row">
         <view class="dev-info">
-          <text class="title">开发态本地直连回退（仅开发版生效）</text>
-          <text class="desc">无 wss:// 域名时允许直连 ws:// 局域网/本机 magpie-hubd；需在微信开发者工具勾选「不校验合法域名」。正式/体验版自动禁用。</text>
+          <text class="title">开发版局域网直连</text>
         </view>
-        <switch :checked="localDevFallback" color="#5ea2ff" @change="onToggleLocalDev" />
+        <switch :checked="localDevFallback" color="#2bc4d8" @change="onToggleLocalDev" />
       </view>
     </view>
     <!-- #endif -->
@@ -27,7 +51,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { parsePairingUri } from '../../utils/hub-protocol'
 import { pairAndAddHost } from '../../stores/hub'
 import {
@@ -37,30 +61,52 @@ import {
 } from '../../utils/transport'
 
 const manualUri = ref('')
+const pairing = ref(false)
 const isMpDevelop = ref(isWeixinDevelopEnv())
 const localDevFallback = ref(getWeixinLocalDevFallback())
+
+const parsedPreview = computed(() => {
+  if (manualUri.value.trim() === '') return null
+  return parsePairingUri(manualUri.value)
+})
 
 function onToggleLocalDev(ev: UniSwitchChangeEvent) {
   const next = Boolean(ev?.detail?.value)
   localDevFallback.value = setWeixinLocalDevFallback(next)
   uni.showToast({
-    title: localDevFallback.value ? '已开启开发态本地 ws:// 回退' : '已切回严格 wss:// 模式',
+    title: localDevFallback.value ? '已开启开发直连' : '已切回严格 WSS',
     icon: 'none',
   })
 }
 
+function pasteFromClipboard() {
+  uni.getClipboardData({
+    success: (res) => {
+      if (res.data) manualUri.value = res.data.trim()
+    },
+    fail: () => {
+      uni.showToast({ title: '请直接长按粘贴', icon: 'none' })
+    },
+  })
+}
+
 function handleOfferRaw(raw: string) {
+  if (pairing.value) return
   const offer = parsePairingUri(raw)
   if (offer == null) {
-    uni.showToast({ title: '配对码格式无效或已损坏', icon: 'none' })
+    uni.showToast({ title: '配对链接无效', icon: 'none' })
     return
   }
-  uni.showLoading({ title: 'Noise IK 握手配对中…' })
+  pairing.value = true
+  uni.showLoading({ title: 'E2EE 握手中' })
   pairAndAddHost(offer, (ok, err) => {
+    pairing.value = false
     uni.hideLoading()
     if (ok) {
-      uni.showToast({ title: `已绑定 ${offer.hostName}`, icon: 'success' })
-      uni.navigateBack()
+      uni.showToast({ title: `已连接 ${offer.hostName}`, icon: 'success' })
+      setTimeout(() => {
+        uni.switchTab({ url: '/pages/cockpit/index' })
+      }, 260)
     } else {
       uni.showToast({ title: err || '配对失败', icon: 'none' })
     }
@@ -68,10 +114,11 @@ function handleOfferRaw(raw: string) {
 }
 
 function scanQr() {
+  if (pairing.value) return
   uni.scanCode({
     success: (res) => {
       handleOfferRaw(res.result)
-    }
+    },
   })
 }
 
@@ -81,13 +128,108 @@ function submitUri() {
 </script>
 
 <style lang="scss" scoped>
-.pair-wrap { padding: 16px; }
-.title { font-size: 15px; font-weight: 700; color: #eef1f7; margin-bottom: 6px; }
-.desc { font-size: 12px; color: #8b93a5; margin-bottom: 12px; }
-.scan-btn { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; border-radius: 10px; }
-.uri-input { width: 100%; height: 96px; background-color: #141518; color: #eef1f7; border-radius: 8px; padding: 8px; font-size: 12px; margin-bottom: 10px; }
-.bind-btn { background-color: #22c55e; color: #0b0c0e; font-weight: 700; border-radius: 10px; }
-.dev-card { border: 1px solid rgba(94, 162, 255, 0.35); }
-.dev-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
-.dev-info { flex: 1; padding-right: 12px; }
+.pair-wrap {
+  min-height: 100%;
+  background-color: #0d0f12;
+  padding: 16px;
+}
+.title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f1f4f8;
+  margin-bottom: 10px;
+}
+.uri-input {
+  width: 100%;
+  height: 108px;
+  background-color: #0d0f12;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #f1f4f8;
+  border-radius: 10px;
+  padding: 10px;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+.preview-box {
+  background-color: rgba(43, 196, 216, 0.07);
+  border: 1px solid rgba(43, 196, 216, 0.25);
+  border-radius: 9px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+}
+.pv-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.pv-row:last-child {
+  margin-bottom: 0;
+}
+.pv-k {
+  font-size: 11px;
+  color: #768092;
+}
+.pv-v {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f1f4f8;
+}
+.pv-v.mono {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  color: #2bc4d8;
+}
+.btn-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.ghost-btn {
+  height: 40px;
+  line-height: 40px;
+  background-color: #1b1f27;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #e4e9f2;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 10px;
+  padding: 0 16px;
+  margin-right: 8px;
+}
+.bind-btn {
+  flex: 1;
+  height: 40px;
+  line-height: 40px;
+  background-color: #2bc4d8;
+  color: #061317;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 10px;
+}
+.scan-btn {
+  width: 100%;
+  height: 40px;
+  line-height: 40px;
+  background-color: #1b1f27;
+  border: 1px solid rgba(43, 196, 216, 0.3);
+  color: #2bc4d8;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 10px;
+}
+.dev-card {
+  border-color: rgba(43, 196, 216, 0.3);
+}
+.dev-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+.dev-info {
+  flex: 1;
+  padding-right: 12px;
+}
 </style>

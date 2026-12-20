@@ -1,16 +1,63 @@
 import { IslandState } from '../../../../utils/protocol.uts'
 
-// 微信小程序通过 stores/hub.uts 响应式驱动全局 <MiniIsland /> 悬浮胶囊组件，并同步顶部导航/Tab 角标
+const TABBAR_ROUTES = new Set<string>([
+  'pages/cockpit/index',
+  'pages/collab/index',
+  'pages/sessions/index',
+  'pages/compute/index',
+  'pages/profile/index',
+])
+
+function isOnTabBarPage(): boolean {
+  try {
+    if (typeof getCurrentPages !== 'function') return false
+    const pages = getCurrentPages()
+    if (!Array.isArray(pages) || pages.length === 0) return false
+    const top = pages[pages.length - 1] as { route?: string } | null
+    const route = String(top?.route ?? '').replace(/^\/+/, '')
+    return TABBAR_ROUTES.has(route)
+  } catch (_e) {
+    return false
+  }
+}
+
+function swallowPromise(maybePromise: unknown): void {
+  if (maybePromise != null && typeof (maybePromise as Promise<unknown>).catch === 'function') {
+    ;(maybePromise as Promise<unknown>).catch(() => {})
+  }
+}
+
+// 微信小程序与 H5 通过 stores/hub.ts 响应式驱动全局 <MiniIsland /> 悬浮胶囊，并在处于 TabBar 页时安全同步角标
 export function updateDynamicIsland(state: IslandState): void {
+  if (!isOnTabBarPage()) return
   try {
     if (state.pendingCount > 0) {
-      uni.setTabBarBadge({ index: 0, text: String(Math.min(99, state.pendingCount)) })
+      swallowPromise(
+        uni.setTabBarBadge({
+          index: 0,
+          text: String(Math.min(99, state.pendingCount)),
+          fail: () => {},
+        }),
+      )
     } else {
-      uni.removeTabBarBadge({ index: 0 })
+      swallowPromise(
+        uni.removeTabBarBadge({
+          index: 0,
+          fail: () => {},
+        }),
+      )
     }
   } catch (_e) {}
 }
 
 export function stopDynamicIsland(): void {
-  try { uni.removeTabBarBadge({ index: 0 }) } catch (_e) {}
+  if (!isOnTabBarPage()) return
+  try {
+    swallowPromise(
+      uni.removeTabBarBadge({
+        index: 0,
+        fail: () => {},
+      }),
+    )
+  } catch (_e) {}
 }

@@ -1,102 +1,171 @@
 <template>
   <view class="room-wrap" :style="{ paddingTop: safeTopPx + 'px' }">
     <view class="room-hdr" :style="{ paddingRight: (16 + capsuleRightPx) + 'px' }">
-      <text class="room-title">{{ groupName }}</text>
+      <view class="room-hdr-left">
+        <button class="back-btn" @click="goBack">返回</button>
+        <text class="room-title">{{ groupName }}</text>
+      </view>
       <view class="room-hdr-acts">
         <button class="sm-btn" @click="reloadRoom">刷新</button>
-        <button class="sm-btn" @click="openWorkspace">工作区/Diff</button>
+        <button class="sm-btn accent" @click="openWorkspace">工作区</button>
       </view>
     </view>
 
-    <scroll-view class="msg-scroll" scroll-y="true">
+    <scroll-view
+      class="msg-scroll"
+      scroll-y="true"
+      :scroll-into-view="scrollAnchorId"
+      :scroll-with-animation="true"
+      @scroll="onMsgScroll"
+      @scrolltolower="onScrollBottom"
+    >
       <view v-if="messages.length === 0 && roomStreams.length === 0" class="empty-tip">
-        暂无消息，输入需求或点击下方 @Bot 并发派活
+        输入指令或点击 @Bot 开始协作
       </view>
 
       <view v-for="m in messages" :key="m.id" class="msg-item" :class="m.senderKind">
         <view class="msg-top">
-          <text class="msg-sender">{{ m.senderId }} · {{ m.mode }}</text>
+          <text class="msg-sender">{{ m.senderKind === 'user' ? '我' : m.senderId }}</text>
           <text class="msg-time tabular-nums">{{ formatTs(m.createdAt) }}</text>
         </view>
         <text class="msg-text">{{ m.text }}</text>
       </view>
 
-      <!-- 实时流式 Bot 输出卡片 -->
       <view v-for="st in roomStreams" :key="st.sessionKey" class="msg-item stream-card">
         <view class="msg-top">
-          <text class="msg-sender">{{ st.botId || 'Bot' }} · {{ st.status === 'running' ? '正在思考输出…' : st.status }}</text>
+          <text class="msg-sender">{{ st.botId || 'Bot' }} · {{ st.status === 'running' ? '输出中' : st.status }}</text>
           <view v-if="st.status === 'running'" class="stream-acts">
-            <text class="act-pill warn" @click="onCancelStream(st.sessionKey, st.turnToken)">围栏停止</text>
+            <text class="act-pill warn" @click="onCancelStream(st.sessionKey, st.turnToken)">停止</text>
           </view>
         </view>
         <view v-if="st.tools.length > 0" class="tools-row">
-          <text v-for="t in st.tools" :key="t" class="tool-chip">🔧 {{ t }}</text>
+          <text v-for="t in st.tools" :key="t" class="tool-chip">{{ t }}</text>
         </view>
-        <text class="msg-text">{{ st.text !== '' ? st.text : '已接入执行流，等待首字回传…' }}</text>
+        <text class="msg-text">{{ st.text !== '' ? st.text : '已接入执行流…' }}</text>
       </view>
+
+      <view id="room-bottom-anchor" class="bottom-anchor"></view>
     </scroll-view>
 
-    <!-- 脚踩输入框上沿的移动端小鹊 Perch 站位（弹出层展开时自动让位） -->
+    <view v-if="!autoFollow && messages.length > 0" class="jump-bar">
+      <text class="jump-pill" @click="jumpToBottom">回到底部</text>
+    </view>
+
     <PipPet :hidden-overlay="showMentionMenu || showSlashMenu" />
 
     <view v-if="showMentionMenu" class="mention-sheet">
-      <text class="mention-opt" @click="pickMention('all')">@all · 并行唤醒本群所有成员</text>
-      <text v-for="m in members" :key="m.id" class="mention-opt" @click="pickMention(m.name)">@{{ m.name }} ({{ m.engine }} / {{ m.modelId }})</text>
+      <text class="mention-opt" @click="pickMention('all')">@all · 全部成员</text>
+      <text v-for="m in members" :key="m.id" class="mention-opt" @click="pickMention(m.name)">
+        @{{ m.name }} · {{ m.engine }}
+      </text>
     </view>
 
     <view v-if="showSlashMenu" class="mention-sheet">
-      <text class="mention-opt" @click="runSlash('/diff')">/diff · 打开当前工作区 Git Diff 审查</text>
-      <text class="mention-opt" @click="runSlash('/checkpoint')">/checkpoint · 保存零污染隐藏检查点</text>
-      <text class="mention-opt" @click="runSlash('/cancel')">/cancel · 围栏中止所有运行中的 Bot</text>
+      <text class="mention-opt" @click="runSlash('/diff')">/diff · 查看代码变更</text>
+      <text class="mention-opt" @click="runSlash('/checkpoint')">/checkpoint · 创建隐藏检查点</text>
+      <text class="mention-opt" @click="runSlash('/cancel')">/cancel · 停止当前运行任务</text>
     </view>
 
     <view class="composer">
       <view class="tool-strip">
-        <text class="chip" @click="toggleMention">@Bot</text>
-        <text class="chip" @click="toggleSlash">/指令</text>
-        <text class="chip" @click="cycleModel">模型: {{ selectedModel }}</text>
-        <text class="chip" @click="pickUploadFile">{{ uploading ? '上传中…' : '📎 分块上传' }}</text>
-        <text class="chip" @click="triggerVoiceInput">🎙️ 语音</text>
+        <text class="chip" :class="{ on: showMentionMenu }" @click="toggleMention">@Bot</text>
+        <text class="chip" :class="{ on: showSlashMenu }" @click="toggleSlash">/指令</text>
+        <text class="chip" @click="cycleModel">{{ modelShort }}</text>
+        <text class="chip" @click="pickUploadFile">{{ uploading ? '上传中' : '附件' }}</text>
+        <text class="chip" @click="triggerVoiceInput">语音</text>
       </view>
       <view class="input-row">
-        <input v-model="draft" class="msg-input" placeholder="输入指令或 @Bot 并行派活..." />
-        <button class="send-btn" @click="sendMessage">发送</button>
+        <input
+          v-model="draft"
+          class="msg-input"
+          placeholder="输入消息或 @Bot"
+          confirm-type="send"
+          @confirm="sendMessage"
+        />
+        <button class="send-btn" :disabled="sending" @click="sendMessage">
+          {{ sending ? '发送中' : '发送' }}
+        </button>
       </view>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { cancelActiveStream, hubStore, loadGroupMessages } from '../../stores/hub'
+import { cancelActiveStream, hubStore, loadGroupMessages, resolveTargetHostId, sendGroupMessage } from '../../stores/hub'
 import { capsuleRightPx, safeTopPx } from '../../utils/layout'
 import { getNum, getStr } from '../../utils/hub-protocol'
 import { connections, HostConnection } from '../../utils/transport'
 import PipPet from '../../components/PipPet.uvue'
+
+const MODELS = ['cli-default', 'claude-sonnet-4-6', 'gpt-5.3-codex', 'gemini-3-pro']
 
 const draft = ref('')
 const showMentionMenu = ref(false)
 const showSlashMenu = ref(false)
 const selectedModel = ref('cli-default')
 const uploading = ref(false)
+const sending = ref(false)
+const autoFollow = ref(true)
+const scrollAnchorId = ref('')
 
 onLoad((options) => {
   const opts = options ?? {}
   const gid = (opts['groupId'] as string) ?? ''
-  if (gid !== '') {
-    hubStore.activeGroupId = gid
+  const hid = (opts['hostId'] as string) ?? ''
+  if (gid !== '') hubStore.activeGroupId = gid
+  if (hid !== '') {
+    try { hubStore.activeGroupHostId = decodeURIComponent(hid) } catch (_e) { hubStore.activeGroupHostId = hid }
   }
   if (hubStore.activeGroupId !== '') {
-    loadGroupMessages(hubStore.activeGroupId)
+    loadGroupMessages(hubStore.activeGroupId, hubStore.activeGroupHostId || undefined)
   }
 })
 
 const currentGroup = computed(() => hubStore.groups.find((g) => g.id === hubStore.activeGroupId))
-const groupName = computed(() => currentGroup.value?.name ?? '项目协作室')
+const groupName = computed(() => currentGroup.value?.name ?? '协作室')
 const members = computed(() => currentGroup.value?.members ?? [])
 const messages = computed(() => hubStore.roomMessages)
-const roomStreams = computed(() => hubStore.activeStreams.filter((s) => s.groupId === hubStore.activeGroupId && (s.status === 'running' || s.text !== '')))
+const roomStreams = computed(() =>
+  hubStore.activeStreams.filter((s) => s.groupId === hubStore.activeGroupId && (s.status === 'running' || s.text !== '')),
+)
+const modelShort = computed(() => selectedModel.value === 'cli-default' ? '默认模型' : selectedModel.value)
+
+function scrollToBottomNow() {
+  scrollAnchorId.value = ''
+  nextTick(() => {
+    scrollAnchorId.value = 'room-bottom-anchor'
+  })
+}
+
+watch(
+  () => messages.value.length + roomStreams.value.reduce((acc, s) => acc + s.text.length, 0),
+  () => {
+    if (autoFollow.value) scrollToBottomNow()
+  },
+)
+
+function onMsgScroll() {
+  // 用户手动滚动时在顶部保留跳转入口
+}
+
+function onScrollBottom() {
+  autoFollow.value = true
+}
+
+function jumpToBottom() {
+  autoFollow.value = true
+  scrollToBottomNow()
+}
+
+function goBack() {
+  uni.navigateBack({
+    fail: () => {
+      uni.switchTab({ url: '/pages/collab/index' })
+    },
+  })
+}
 
 function reloadRoom() {
   if (hubStore.activeGroupId !== '') loadGroupMessages(hubStore.activeGroupId)
@@ -137,30 +206,67 @@ function runSlash(cmd: string) {
     return
   }
   if (cmd === '/checkpoint') {
-    const conn = connections.get(hubStore.activeHostId)
-    if (conn == null || currentGroup.value == null) return
+    const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+    if (conn == null || !conn.connected || currentGroup.value == null) {
+      uni.showToast({ title: '主机未连接', icon: 'none' })
+      return
+    }
     conn.rpc('workspaces.checkpoint.create', {
       root: currentGroup.value.workspacePath,
       sessionId: currentGroup.value.id,
       seq: Date.now(),
     }, (ok, _r, err) => {
-      uni.showToast({ title: ok ? '已保存隐藏检查点' : err, icon: 'none' })
+      uni.showToast({ title: ok ? '已保存检查点' : (err || '保存失败'), icon: 'none' })
     })
   }
 }
 
 function cycleModel() {
-  const models = ['cli-default', 'claude-sonnet-4-6', 'gpt-5.3-codex', 'gemini-3-pro']
-  const nextIdx = (models.indexOf(selectedModel.value) + 1) % models.length
-  selectedModel.value = models[nextIdx]
+  const nextIdx = (MODELS.indexOf(selectedModel.value) + 1) % MODELS.length
+  selectedModel.value = MODELS[nextIdx]
 }
 
 function pickUploadFile() {
-  if (uploading.value || currentGroup.value == null) return
+  if (uploading.value) return
+  if (currentGroup.value == null) {
+    uni.showToast({ title: '未选定群组', icon: 'none' })
+    return
+  }
   const root = currentGroup.value.workspacePath
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
+  const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+  if (conn == null || !conn.connected) {
+    uni.showToast({ title: '主机未连接', icon: 'none' })
+    return
+  }
 
+  // #ifdef H5
+  if (typeof document !== 'undefined') {
+    const inp = document.createElement('input')
+    inp.type = 'file'
+    inp.style.display = 'none'
+    inp.onchange = () => {
+      const file = inp.files?.[0]
+      inp.remove()
+      if (!file) return
+      const reader = new FileReader()
+      reader.onload = () => {
+        const resStr = String(reader.result || '')
+        const comma = resStr.indexOf(',')
+        const b64 = comma >= 0 ? resStr.slice(comma + 1) : resStr
+        uploadB64InChunks(conn, root, file.name || `upload_${Date.now()}.bin`, b64)
+      }
+      reader.onerror = () => {
+        uni.showToast({ title: '读取文件失败', icon: 'none' })
+      }
+      reader.readAsDataURL(file)
+    }
+    document.body.appendChild(inp)
+    inp.click()
+    return
+  }
+  // #endif
+
+  // #ifndef H5
   uni.chooseImage({
     count: 1,
     success: (res) => {
@@ -176,16 +282,16 @@ function pickUploadFile() {
           uploadB64InChunks(conn, root, filename, fullB64)
         },
         fail: () => {
-          uni.showToast({ title: '读取本地图片失败', icon: 'none' })
-        }
+          uni.showToast({ title: '读取文件失败', icon: 'none' })
+        },
       })
-    }
+    },
   })
+  // #endif
 }
 
 function uploadB64InChunks(conn: HostConnection, root: string, filename: string, fullB64: string) {
   uploading.value = true
-  // 每次按 256KB base64 切片（对应约 192KB 二进制，远低于 512 KiB 单块上限且保证对齐）
   const chunkChars = 256 * 1024
   const uploadId = 'up_' + Date.now().toString(36)
   let pos = 0
@@ -227,7 +333,10 @@ function triggerVoiceInput() {
 }
 
 function openWorkspace() {
-  uni.navigateTo({ url: '/pages/workspace/index' })
+  const root = currentGroup.value?.workspacePath ?? ''
+  hubStore.workspaceRootOverride = root
+  const q = root !== '' ? `?root=${encodeURIComponent(root)}` : ''
+  uni.navigateTo({ url: `/pages/workspace/index${q}` })
 }
 
 function onCancelStream(sessionKey: string, turnToken: string) {
@@ -235,54 +344,69 @@ function onCancelStream(sessionKey: string, turnToken: string) {
 }
 
 function sendMessage() {
+  if (sending.value) return
   const text = draft.value.trim()
-  if (text === '' || currentGroup.value == null) return
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
-  conn.rpc('groups.post', {
-    groupId: currentGroup.value.id,
-    senderKind: 'user',
-    senderId: 'owner',
-    mode: 'invite',
-    dispatch: true,
-    text
-  }, (ok, _res, err) => {
-    if (ok) {
-      draft.value = ''
-      loadGroupMessages(currentGroup.value!.id)
-    } else {
-      uni.showToast({ title: err, icon: 'none' })
-    }
-  })
+  if (text === '') return
+  if (currentGroup.value == null) {
+    uni.showToast({ title: '未选定群组', icon: 'none' })
+    return
+  }
+  sending.value = true
+  autoFollow.value = true
+  sendGroupMessage(
+    {
+      groupId: currentGroup.value.id,
+      hostId: hubStore.activeGroupHostId || resolveTargetHostId(),
+      text,
+      modelOverride: selectedModel.value,
+    },
+    (ok, err) => {
+      sending.value = false
+      if (ok) {
+        draft.value = ''
+        scrollToBottomNow()
+      } else {
+        uni.showToast({ title: err || '发送失败', icon: 'none' })
+      }
+    },
+  )
 }
 </script>
 
 <style lang="scss" scoped>
-.room-wrap { display: flex; flex-direction: column; height: 100%; }
-.room-hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid rgba(255,255,255,0.08); }
-.room-title { font-size: 16px; font-weight: 700; color: #eef1f7; }
-.room-hdr-acts { display: flex; flex-direction: row; }
-.sm-btn { background-color: #24262d; color: #eef1f7; font-size: 11px; border-radius: 8px; padding: 0 10px; margin-left: 6px; }
+.room-wrap { display: flex; flex-direction: column; height: 100%; background-color: #0d0f12; }
+.room-hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 16px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.room-hdr-left { display: flex; flex-direction: row; align-items: center; flex: 1; min-width: 0; }
+.back-btn { height: 28px; line-height: 28px; background-color: #14171d; border: 1px solid rgba(255,255,255,0.09); color: #c5ccd8; font-size: 11px; font-weight: 600; border-radius: 7px; padding: 0 9px; margin-right: 10px; flex-shrink: 0; }
+.room-title { font-size: 15px; font-weight: 700; color: #f1f4f8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-hdr-acts { display: flex; flex-direction: row; flex-shrink: 0; }
+.sm-btn { height: 28px; line-height: 28px; background-color: #1b1f27; border: 1px solid rgba(255,255,255,0.08); color: #e4e9f2; font-size: 11px; font-weight: 600; border-radius: 7px; padding: 0 10px; margin-left: 6px; }
+.sm-btn.accent { background-color: rgba(43,196,216,0.14); border-color: rgba(43,196,216,0.3); color: #2bc4d8; }
 .msg-scroll { flex: 1; padding: 12px 16px; }
-.empty-tip { text-align: center; color: #8b93a5; font-size: 12px; margin-top: 32px; }
-.msg-item { background-color: #1c1d22; border-radius: 12px; padding: 10px; margin-bottom: 8px; }
-.msg-item.user { border-left: 3px solid #5ea2ff; }
-.msg-item.bot { border-left: 3px solid #22c55e; }
-.stream-card { border: 1px solid rgba(94, 162, 255, 0.4); }
-.msg-top { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-.msg-sender { font-size: 11px; color: #5ea2ff; font-weight: 700; }
-.msg-time { font-size: 10px; color: #8b93a5; }
-.msg-text { font-size: 13px; color: #eef1f7; }
+.empty-tip { text-align: center; color: #768092; font-size: 12px; margin-top: 36px; }
+.msg-item { background-color: #14171d; border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.msg-item.user { border-left: 3px solid #2bc4d8; background-color: rgba(43, 196, 216, 0.06); }
+.msg-item.bot { border-left: 3px solid #2dd4a0; }
+.stream-card { border-color: rgba(43, 196, 216, 0.35); }
+.msg-top { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+.msg-sender { font-size: 11px; color: #2bc4d8; font-weight: 700; }
+.msg-time { font-size: 10px; color: #768092; }
+.msg-text { font-size: 13px; color: #f1f4f8; line-height: 1.5; word-break: break-word; }
 .stream-acts { display: flex; flex-direction: row; }
-.act-pill.warn { font-size: 10px; color: #ef4444; background-color: rgba(239,68,68,0.16); padding: 2px 8px; border-radius: 999px; }
-.tools-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 4px; }
-.tool-chip { font-size: 10px; color: #f59e0b; background-color: #24262d; padding: 2px 6px; border-radius: 6px; margin-right: 4px; }
-.mention-sheet { background-color: #24262d; padding: 8px 16px; border-top: 1px solid rgba(255,255,255,0.08); }
-.mention-opt { display: block; color: #eef1f7; padding: 6px 0; font-size: 12px; }
-.composer { background-color: #1c1d22; border-top: 1px solid rgba(255,255,255,0.08); padding: 8px 12px 16px; }
+.act-pill.warn { font-size: 10px; font-weight: 700; color: #f43f5e; background-color: rgba(244,63,94,0.16); padding: 2px 8px; border-radius: 999px; }
+.tools-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 5px; }
+.tool-chip { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 10px; color: #f59e0b; background-color: #1b1f27; border: 1px solid rgba(245,158,11,0.25); padding: 2px 7px; border-radius: 5px; margin-right: 4px; }
+.bottom-anchor { height: 6px; }
+.jump-bar { display: flex; flex-direction: row; justify-content: center; padding: 4px 0; }
+.jump-pill { font-size: 11px; font-weight: 600; color: #2bc4d8; background-color: #14171d; border: 1px solid rgba(43,196,216,0.3); padding: 3px 12px; border-radius: 999px; }
+.mention-sheet { background-color: #14171d; padding: 8px 16px; border-top: 1px solid rgba(255,255,255,0.08); }
+.mention-opt { display: block; color: #f1f4f8; padding: 7px 0; font-size: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.mention-opt:last-child { border-bottom-width: 0; }
+.composer { background-color: #14171d; border-top: 1px solid rgba(255,255,255,0.08); padding: 8px 12px 14px; }
 .tool-strip { display: flex; flex-direction: row; margin-bottom: 8px; flex-wrap: wrap; }
-.chip { background-color: #24262d; color: #8b93a5; font-size: 11px; padding: 4px 8px; border-radius: 999px; margin-right: 6px; margin-bottom: 4px; }
+.chip { background-color: #1b1f27; border: 1px solid rgba(255,255,255,0.08); color: #c5ccd8; font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 999px; margin-right: 6px; margin-bottom: 4px; }
+.chip.on { background-color: rgba(43,196,216,0.14); border-color: #2bc4d8; color: #2bc4d8; }
 .input-row { display: flex; flex-direction: row; align-items: center; }
-.msg-input { flex: 1; background-color: #141518; color: #eef1f7; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin-right: 8px; }
-.send-btn { background-color: #5ea2ff; color: #0b0c0e; font-size: 13px; font-weight: 700; border-radius: 10px; padding: 0 16px; }
+.msg-input { flex: 1; background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.09); color: #f1f4f8; border-radius: 10px; padding: 9px 11px; font-size: 13px; margin-right: 8px; }
+.send-btn { height: 36px; line-height: 36px; background-color: #2bc4d8; color: #061317; font-size: 13px; font-weight: 700; border-radius: 10px; padding: 0 16px; }
 </style>

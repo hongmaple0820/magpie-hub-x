@@ -2,15 +2,79 @@ import { VoiceCaptureCallbacks } from '../interface.uts'
 export type { VoiceCaptureCallbacks }
 export { speakableText } from '../mp-weixin/index.uts'
 
-export function startVoiceCapture(_mode: 'ptt' | 'call', cbs: VoiceCaptureCallbacks): void {
-  if (cbs.onError != null) cbs.onError('H5 浏览器模式请使用文本等价口令或原生 App / 小程序录音')
+type WebSpeechRec = {
+  lang: string
+  continuous: boolean
+  interimResults: boolean
+  onresult: ((ev: any) => void) | null
+  onerror: ((ev: any) => void) | null
+  onend: (() => void) | null
+  start(): void
+  stop(): void
+  abort(): void
 }
 
-export function stopVoiceCapture(): void {}
+let activeRec: WebSpeechRec | null = null
+
+export function startVoiceCapture(_mode: 'ptt' | 'call', cbs: VoiceCaptureCallbacks): void {
+  stopVoiceCapture()
+  const g = typeof globalThis !== 'undefined' ? (globalThis as Record<string, unknown>) : null
+  const rawCtor = g != null ? (g['SpeechRecognition'] ?? g['webkitSpeechRecognition']) : null
+  if (typeof rawCtor !== 'function') {
+    if (cbs.onError != null) cbs.onError('当前浏览器不支持原生语音识别，请直接输入指令')
+    return
+  }
+  try {
+    const SpeechCtor = rawCtor as new () => WebSpeechRec
+    const rec: WebSpeechRec = new SpeechCtor()
+    rec.lang = 'zh-CN'
+    rec.continuous = false
+    rec.interimResults = true
+    let finalText = ''
+    rec.onresult = (ev: any) => {
+      let interim = ''
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const res = ev.results[i]
+        const txt = res[0]?.transcript ?? ''
+        if (res.isFinal) finalText += txt
+        else interim += txt
+      }
+      if (interim !== '' && cbs.onInterimText != null) cbs.onInterimText(interim)
+    }
+    rec.onerror = (ev: any) => {
+      activeRec = null
+      const code = String(ev?.error ?? 'unknown')
+      const msg = code === 'not-allowed' ? '未授予麦克风权限' : (code === 'no-speech' ? '未检测到语音' : `识别失败 (${code})`)
+      if (cbs.onError != null) cbs.onError(msg)
+    }
+    rec.onend = () => {
+      activeRec = null
+      if (cbs.onFinalText != null) cbs.onFinalText(finalText.trim())
+    }
+    activeRec = rec
+    rec.start()
+  } catch (err: any) {
+    activeRec = null
+    if (cbs.onError != null) cbs.onError(String(err?.message ?? err))
+  }
+}
+
+export function stopVoiceCapture(): void {
+  if (activeRec != null) {
+    try { activeRec.abort() } catch (_e) {}
+    activeRec = null
+  }
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel()
+    }
+  } catch (_e) {}
+}
 
 export function speakText(text: string): void {
   try {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel()
       const u = new SpeechSynthesisUtterance(text)
       u.lang = 'zh-CN'
       window.speechSynthesis.speak(u)

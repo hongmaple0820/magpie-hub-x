@@ -1,0 +1,121 @@
+<template>
+  <scroll-view v-if="hosts.length > 0" class="hs-scroll" scroll-x="true">
+    <view class="hs-row">
+      <view
+        v-if="hosts.length > 1"
+        class="hs-chip"
+        :class="{ on: scope === 'all' }"
+        @click="pick('all')"
+      >
+        <view class="hs-dot all"></view>
+        <text class="hs-name" :class="{ on: scope === 'all' }">全部主机</text>
+        <text class="hs-meta tabular-nums">{{ onlineCount }}/{{ hosts.length }}</text>
+      </view>
+
+      <view
+        v-for="h in hosts"
+        :key="h.hostId"
+        class="hs-chip"
+        :class="{ on: scope === h.hostId }"
+        @click="pick(h.hostId)"
+      >
+        <view class="hs-dot" :class="{ on: h.online, reconn: h.connState === 'reconnecting' }"></view>
+        <text class="hs-name" :class="{ on: scope === h.hostId }">{{ h.hostName }}</text>
+        <text v-if="h.pendingCount > 0" class="hs-badge warn tabular-nums">{{ h.pendingCount }}</text>
+        <text v-else-if="h.online && h.latencyMs > 0" class="hs-meta tabular-nums">{{ h.latencyMs }}ms</text>
+      </view>
+
+      <view class="hs-chip add" @click="goPair">
+        <text class="hs-add-txt">+ 主机</text>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import { hubStore, setHostScope } from '../stores/hub'
+
+const hosts = computed(() => hubStore.hosts)
+const scope = computed(() => hubStore.hostScope)
+const onlineCount = computed(() => hubStore.hosts.filter((h) => h.online).length)
+
+function pick(next: string) {
+  setHostScope(next)
+}
+
+function goPair() {
+  uni.navigateTo({ url: '/pages/pair/index' })
+}
+</script>
+
+<style lang="scss" scoped>
+.hs-scroll {
+  width: 100%;
+  padding: 2px 0 6px;
+}
+.hs-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 0 16px;
+}
+.hs-chip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background-color: #14171d;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 5px 10px;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+.hs-chip.on {
+  background-color: rgba(43, 196, 216, 0.13);
+  border-color: rgba(43, 196, 216, 0.55);
+}
+.hs-chip.add {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.14);
+  background-color: transparent;
+}
+.hs-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: #556070;
+  margin-right: 6px;
+}
+.hs-dot.on { background-color: #2dd4a0; }
+.hs-dot.reconn { background-color: #f59e0b; }
+.hs-dot.all { background-color: #2bc4d8; }
+.hs-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #c5ccd8;
+}
+.hs-name.on {
+  color: #f1f4f8;
+  font-weight: 700;
+}
+.hs-meta {
+  font-size: 10px;
+  color: #768092;
+  margin-left: 5px;
+}
+.hs-badge.warn {
+  font-size: 10px;
+  font-weight: 700;
+  color: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.18);
+  padding: 0 5px;
+  border-radius: 999px;
+  margin-left: 5px;
+}
+.hs-add-txt {
+  font-size: 11px;
+  font-weight: 600;
+  color: #768092;
+}
+</style>

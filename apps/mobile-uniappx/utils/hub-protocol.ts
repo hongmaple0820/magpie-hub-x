@@ -52,6 +52,8 @@ export type PairingOffer = {
   expiresAt: number
 }
 
+export type ConnectionStatus = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'offline'
+
 export type HostNode = {
   hostId: string
   hostName: string
@@ -60,12 +62,14 @@ export type HostNode = {
   fingerprint: string
   candidates: string[]
   online: boolean
+  connState?: ConnectionStatus
   activeTrack: string
   latencyMs: number
   bootId: string
   lastSeq: number
   pendingCount: number
   runningCount: number
+  lastError?: string
 }
 
 export type RiskMeta = {
@@ -83,6 +87,8 @@ export type InboxItem = {
   group: string
   at: number
   host: string
+  hostId?: string
+  hostName?: string
   sessionId?: string
   cwd?: string
   toolName?: string
@@ -102,6 +108,8 @@ export type BotProfile = {
   permissionPreset: string
   defaultWorkspace: string
   privateIsolated: boolean
+  hostId?: string
+  hostName?: string
 }
 
 export type GroupWorkspace = {
@@ -116,6 +124,8 @@ export type GroupWorkspace = {
   pauseReason: string | null
   memberBotIds: string[]
   members: BotProfile[]
+  hostId?: string
+  hostName?: string
 }
 
 export type RoomMessage = {
@@ -143,6 +153,8 @@ export type SessionItem = {
   phase: string
   pending: boolean
   source?: SessionSource
+  hostId?: string
+  hostName?: string
 }
 
 export type SessionTreeNode = {
@@ -241,6 +253,15 @@ export type IntelResetProvider = {
   pendingWindow: string
   latestTitle: string
   latestConfirmTime: string
+  vendorHealthy?: boolean | null
+  vendorStatusText?: string
+}
+
+export type IntelHotTopic = {
+  rank: number
+  title: string
+  url: string
+  source: string
 }
 
 export type IntelDealItem = {
@@ -262,13 +283,45 @@ export type IntelHealthItem = {
 export type IntelPayload = {
   enabled: boolean
   offline: boolean
+  standalone?: boolean
+  fetchedAt?: number
   pendingCount: number
   agreedCount: number
   resets: IntelResetProvider[]
+  hotTopics: IntelHotTopic[]
   freeCount: number
   freeModels: IntelDealItem[]
   communityDeals: IntelDealItem[]
   providersHealth: IntelHealthItem[]
+}
+
+export type HostControlSettings = {
+  enabled: boolean
+  hudMode: string
+  position: string
+  edgeAutoOrient: boolean
+  privacyMode: boolean
+  opacity: number
+  petEnabled: boolean
+  petSkin: string
+  petSleep: boolean
+  petFlightMode: string
+}
+
+export type HostSnapshotData = {
+  hostId: string
+  hostName: string
+  inbox: InboxItem[]
+  sessions: SessionItem[]
+  bots: BotProfile[]
+  groups: GroupWorkspace[]
+  quotas: QuotasPayload | null
+  usage: UsagePayload | null
+  intel: IntelPayload | null
+  todos: TodoItem[]
+  notes: NoteItem[]
+  settings: HostControlSettings | null
+  lastSnapshotAt: number
 }
 
 export type WorkspaceEntry = {
@@ -404,11 +457,15 @@ export function parsePairingUri(raw: string): PairingOffer | null {
 }
 
 function decodeBase64Utf8(b64: string): string {
-  const ab = uni.base64ToArrayBuffer(b64)
-  const view = new Uint8Array(ab)
-  let out = ''
-  for (let i = 0; i < view.length; i++) {
-    out += String.fromCharCode(view[i])
+  if (typeof uni !== 'undefined' && typeof uni.base64ToArrayBuffer === 'function') {
+    const ab = uni.base64ToArrayBuffer(b64)
+    const view = new Uint8Array(ab)
+    let out = ''
+    for (let i = 0; i < view.length; i++) {
+      out += String.fromCharCode(view[i])
+    }
+    return decodeURIComponent(escape(out))
   }
-  return decodeURIComponent(escape(out))
+  const raw = atob(b64)
+  return decodeURIComponent(escape(raw))
 }

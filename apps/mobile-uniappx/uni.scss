@@ -1,25 +1,34 @@
-/* Obsidian & Ceramic 设计令牌 — 100% 延续 magpie-hud 审美规范 */
-$obsidian-bg: #141518;
-$obsidian-surface: #1c1d22;
-$obsidian-elevated: #24262d;
+/* 玄曜仪器 × 墨青青瓷 × 暖陶热敏纸 设计令牌 — 与鹊楼 magpie-hud 品牌同源 */
+$obsidian-bg: #0d0f12;
+$obsidian-surface: #14171d;
+$obsidian-elevated: #1b1f27;
+$obsidian-inset: #101318;
 $obsidian-border: rgba(255, 255, 255, 0.08);
-$obsidian-text: #eef1f7;
-$obsidian-muted: #8b93a5;
+$obsidian-border-strong: rgba(255, 255, 255, 0.14);
+$obsidian-text: #f1f4f8;
+$obsidian-text-2: #c5ccd8;
+$obsidian-muted: #768092;
 
-$ceramic-bg: #f4f5f8;
-$ceramic-surface: #ffffff;
-$ceramic-border: rgba(20, 21, 24, 0.08);
-$ceramic-text: #181a20;
+$ceramic-bg: #f3efe6;
+$ceramic-surface: #faf7f0;
+$ceramic-border: rgba(26, 25, 22, 0.14);
+$ceramic-text: #1a1916;
+$ceramic-muted: #666158;
 
-$sem-ok: #22c55e;
+$sem-ok: #2dd4a0;
+$sem-ok-soft: rgba(45, 212, 160, 0.14);
 $sem-warn: #f59e0b;
-$sem-danger: #ef4444;
-$sem-primary: #5ea2ff;
-$sem-accent: #a78bfa;
+$sem-warn-soft: rgba(245, 158, 11, 0.15);
+$sem-danger: #f43f5e;
+$sem-danger-soft: rgba(244, 63, 94, 0.15);
+$sem-primary: #2bc4d8;
+$sem-primary-soft: rgba(43, 196, 216, 0.14);
+$sem-primary-ink: #061317;
+$sem-accent: #7ce3ef;
 
-$radius-lg: 16px;
-$radius-md: 12px;
-$radius-sm: 8px;
+$radius-lg: 14px;
+$radius-md: 10px;
+$radius-sm: 7px;
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
@@ -30,11 +39,11 @@ $radius-sm: 8px;
   border: 1px solid $obsidian-border;
   border-radius: $radius-lg;
   padding: 14px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .mh-pill {
-  padding: 3px 8px;
+  padding: 2px 8px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;

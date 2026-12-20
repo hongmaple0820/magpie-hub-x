@@ -1,63 +1,121 @@
 <template>
   <view class="page-wrap" :style="{ paddingTop: safeTopPx + 'px' }">
     <view class="hdr" :style="{ paddingRight: (16 + capsuleRightPx) + 'px' }">
-      <text class="hdr-title">多 Bot 与项目群聊</text>
+      <text class="hdr-title">协作</text>
       <view class="hdr-acts">
-        <button class="hdr-btn sec" @click="showBotForm = !showBotForm">+ 新建 Bot</button>
-        <button class="hdr-btn" @click="showGroupForm = !showGroupForm">+ 建群</button>
+        <button v-if="hosts.length > 0" class="hdr-btn sec" :disabled="syncingPc" @click="onSyncPc">
+          {{ syncingPc ? '同步中' : '同步PC' }}
+        </button>
+        <button class="hdr-btn sec" @click="toggleBotForm">{{ showBotForm ? '收起' : '+ Bot' }}</button>
+        <button class="hdr-btn" @click="toggleGroupForm">{{ showGroupForm ? '收起' : '+ 群组' }}</button>
       </view>
     </view>
 
+    <HostSwitcher />
+
     <scroll-view class="body" scroll-y="true">
-      <!-- 新建单一平台 Bot 表单 -->
-      <view v-if="showBotForm" class="mh-card">
-        <text class="sec">创建单平台 Bot</text>
-        <input v-model="botName" class="inp" placeholder="Bot 名称（如 ClaudeArch / CodexQA）" />
+      <view v-if="showBotForm" class="mh-card form-card">
+        <text class="form-title">新建 Bot</text>
+        <input v-model="botName" class="inp" placeholder="名称，例如 ClaudeArch" />
         <view class="eng-row">
-          <text v-for="e in ['claude', 'codex', 'gemini', 'opencode', 'dsh', 'qwen']" :key="e" class="eng-pill" :class="{ on: botEngine === e }" @click="botEngine = e">{{ e }}</text>
+          <view
+            v-for="e in ENGINES"
+            :key="e"
+            class="eng-pill"
+            :class="{ on: botEngine === e }"
+            @click="botEngine = e"
+          >
+            <text class="eng-txt" :class="{ on: botEngine === e }">{{ agentBrand(e).short }}</text>
+          </view>
         </view>
-        <input v-model="botWs" class="inp" placeholder="默认工作区目录（可选）" />
-        <button class="hdr-btn" @click="submitBot">保存 Bot</button>
+        <input v-model="botWs" class="inp" placeholder="默认工作区路径（可选）" />
+        <button class="submit-btn" :disabled="submittingBot" @click="submitBot">
+          {{ submittingBot ? '保存中' : '保存 Bot' }}
+        </button>
       </view>
 
-      <!-- 新建项目工作区群组表单 -->
-      <view v-if="showGroupForm" class="mh-card">
-        <text class="sec">创建项目工作区群聊 (Group = Workspace)</text>
-        <input v-model="grpName" class="inp" placeholder="群聊名称（如 核心重构小组）" />
-        <input v-model="grpWs" class="inp" placeholder="绑定电脑项目绝对路径（必填）" />
+      <view v-if="showGroupForm" class="mh-card form-card">
+        <text class="form-title">新建项目群组</text>
+        <input v-model="grpName" class="inp" placeholder="群组名称" />
+        <input v-model="grpWs" class="inp" placeholder="项目绝对路径" />
         <view class="eng-row">
-          <text class="eng-pill" :class="{ on: grpIso === 'shared-dir' }" @click="grpIso = 'shared-dir'">共享目录</text>
-          <text class="eng-pill" :class="{ on: grpIso === 'per-bot-worktree' }" @click="grpIso = 'per-bot-worktree'">Per-Bot Worktree</text>
+          <view class="eng-pill" :class="{ on: grpIso === 'shared-dir' }" @click="grpIso = 'shared-dir'">
+            <text class="eng-txt" :class="{ on: grpIso === 'shared-dir' }">共享目录</text>
+          </view>
+          <view class="eng-pill" :class="{ on: grpIso === 'per-bot-worktree' }" @click="grpIso = 'per-bot-worktree'">
+            <text class="eng-txt" :class="{ on: grpIso === 'per-bot-worktree' }">独立 Worktree</text>
+          </view>
         </view>
-        <text class="hint">勾选入群成员（私密 Bot 不可入群）：</text>
-        <view class="eng-row">
-          <text v-for="b in publicBots" :key="b.id" class="eng-pill" :class="{ on: pickedBotIds.includes(b.id) }" @click="togglePickBot(b.id)">{{ b.name }}</text>
+        <view v-if="publicBots.length > 0" class="eng-row">
+          <view
+            v-for="b in publicBots"
+            :key="b.id"
+            class="eng-pill"
+            :class="{ on: pickedBotIds.includes(b.id) }"
+            @click="togglePickBot(b.id)"
+          >
+            <text class="eng-txt" :class="{ on: pickedBotIds.includes(b.id) }">{{ b.name }}</text>
+          </view>
         </view>
-        <button class="hdr-btn" @click="submitGroup">创建项目群</button>
+        <button class="submit-btn" :disabled="submittingGroup" @click="submitGroup">
+          {{ submittingGroup ? '创建中' : '创建群组' }}
+        </button>
       </view>
 
-      <text class="sec">项目群组 (Group = Workspace)</text>
-      <view v-if="groups.length === 0" class="mh-card empty-txt">暂无项目群组，点击右上角「+ 建群」即可创建多 Bot 协同群</view>
-      <view v-for="g in groups" :key="g.id" class="mh-card grp-card" @click="openGroup(g.id)">
+      <view class="sec-row">
+        <text class="sec">项目群组与私聊</text>
+        <text class="sec-num tabular-nums">{{ groups.length }}</text>
+      </view>
+
+      <view v-if="groups.length === 0" class="mh-card empty-card">
+        <text class="empty-txt">暂无群组</text>
+        <button class="empty-btn" @click="toggleGroupForm">新建群组</button>
+      </view>
+
+      <view v-for="g in groups" :key="g.id + (g.hostId ?? '')" class="mh-card grp-card" @click="openGroup(g)">
         <view class="row-top">
-          <text class="grp-name">{{ g.name }}</text>
+          <view class="row-left">
+            <text class="grp-name">{{ g.name }}</text>
+            <text v-if="showHostTag && g.hostName" class="host-tag">{{ g.hostName }}</text>
+          </view>
           <view class="row-acts">
-            <text v-if="g.paused" class="pill-warn" @click.stop="resumeGroup(g.id)">停滞暂停 · 点我恢复</text>
-            <text v-else class="pill-ok">{{ g.members.length }} Bot</text>
+            <text v-if="g.paused" class="pill-warn" @click.stop="resumeGroup(g)">已暂停 · 恢复</text>
+            <text v-else class="pill-ok tabular-nums">{{ g.id.startsWith('dm_') ? '私聊' : g.members.length + ' Bot' }}</text>
           </view>
         </view>
-        <text class="grp-path">{{ g.workspacePath }} · {{ g.isolationMode }}</text>
+        <text class="grp-path">{{ g.workspacePath }}</text>
       </view>
 
-      <text class="sec">单平台 Bot 通讯录</text>
-      <view v-for="b in bots" :key="b.id" class="mh-card bot-card" :style="{ borderLeftColor: agentBrand(b.engine).color }">
+      <view class="sec-row">
+        <text class="sec">Bot 通讯录</text>
+        <text class="sec-num tabular-nums">{{ bots.length }}</text>
+      </view>
+
+      <view v-if="bots.length === 0" class="mh-card empty-card">
+        <text class="empty-txt">暂无 Bot</text>
+        <button class="empty-btn" @click="toggleBotForm">新建 Bot</button>
+      </view>
+
+      <view
+        v-for="b in bots"
+        :key="b.id + (b.hostId ?? '')"
+        class="mh-card bot-card"
+        :style="{ borderLeftColor: agentBrand(b.engine).color }"
+      >
         <view class="row-top">
-          <text class="bot-name">{{ b.name }}</text>
-          <view class="bot-plat" :style="{ backgroundColor: agentBrand(b.engine).softBg, borderColor: agentBrand(b.engine).color }">
-            <text class="bot-eng" :style="{ color: agentBrand(b.engine).color }">{{ agentBrand(b.engine).short }} · {{ b.modelId }}</text>
+          <view class="row-left">
+            <text class="bot-name">{{ b.name }}</text>
+            <text v-if="showHostTag && b.hostName" class="host-tag">{{ b.hostName }}</text>
+          </view>
+          <view class="row-acts">
+            <view class="bot-plat" :style="{ backgroundColor: agentBrand(b.engine).softBg, borderColor: agentBrand(b.engine).color }">
+              <text class="bot-eng" :style="{ color: agentBrand(b.engine).color }">{{ agentBrand(b.engine).short }}</text>
+            </view>
+            <text class="dm-link" @click="openBotDm(b)">私聊</text>
+            <text class="del-link" @click="removeBot(b)">移除</text>
           </view>
         </view>
-        <text class="bot-meta">角色：{{ b.role }} · 权限：{{ b.permissionPreset }}</text>
+        <text class="bot-meta">{{ b.modelId }} · {{ b.permissionPreset }}</text>
       </view>
     </scroll-view>
   </view>
@@ -65,11 +123,23 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { hubStore, refreshActiveHost } from '../../stores/hub'
+import {
+  hubStore,
+  openOrCreateBotDm,
+  refreshHostById,
+  resolveTargetHostId,
+  syncPcCollab,
+} from '../../stores/hub'
+import type { BotProfile, GroupWorkspace } from '../../utils/hub-protocol'
 import { agentBrand } from '../../utils/agents'
 import { capsuleRightPx, safeTopPx } from '../../utils/layout'
 import { connections } from '../../utils/transport'
+import HostSwitcher from '../../components/HostSwitcher.uvue'
 
+const ENGINES = ['claude', 'codex', 'gemini', 'opencode', 'dsh', 'qwen']
+
+const hosts = computed(() => hubStore.hosts)
+const showHostTag = computed(() => hubStore.hostScope === 'all' && hubStore.hosts.length > 1)
 const groups = computed(() => hubStore.groups)
 const bots = computed(() => hubStore.bots)
 const publicBots = computed(() => hubStore.bots.filter((b) => !b.privateIsolated))
@@ -78,12 +148,25 @@ const showBotForm = ref(false)
 const botName = ref('')
 const botEngine = ref('claude')
 const botWs = ref('')
+const submittingBot = ref(false)
 
 const showGroupForm = ref(false)
 const grpName = ref('')
 const grpWs = ref('')
 const grpIso = ref('shared-dir')
 const pickedBotIds = ref<string[]>([])
+const submittingGroup = ref(false)
+const syncingPc = ref(false)
+
+function toggleBotForm() {
+  showGroupForm.value = false
+  showBotForm.value = !showBotForm.value
+}
+
+function toggleGroupForm() {
+  showBotForm.value = false
+  showGroupForm.value = !showGroupForm.value
+}
 
 function togglePickBot(id: string) {
   const idx = pickedBotIds.value.indexOf(id)
@@ -91,84 +174,166 @@ function togglePickBot(id: string) {
   else pickedBotIds.value.push(id)
 }
 
+function onSyncPc() {
+  if (syncingPc.value) return
+  syncingPc.value = true
+  syncPcCollab(undefined, (_ok, msg) => {
+    syncingPc.value = false
+    uni.showToast({ title: msg, icon: 'none' })
+  })
+}
+
 function submitBot() {
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null || botName.value.trim() === '') return
+  if (submittingBot.value) return
+  if (botName.value.trim() === '') {
+    uni.showToast({ title: '请输入 Bot 名称', icon: 'none' })
+    return
+  }
+  const hid = resolveTargetHostId()
+  const conn = connections.get(hid)
+  if (conn == null || !conn.connected) {
+    uni.showToast({ title: '请先连接主机', icon: 'none' })
+    return
+  }
+  submittingBot.value = true
   conn.rpc('bots.create', {
     name: botName.value.trim(),
     engine: botEngine.value,
     defaultWorkspace: botWs.value.trim(),
   }, (ok, _r, err) => {
+    submittingBot.value = false
     if (ok) {
       botName.value = ''
+      botWs.value = ''
       showBotForm.value = false
-      refreshActiveHost()
+      refreshHostById(hid, true)
     } else {
       uni.showToast({ title: err || '创建失败', icon: 'none' })
     }
   })
 }
 
+function openBotDm(b: BotProfile) {
+  const hid = b.hostId || resolveTargetHostId()
+  openOrCreateBotDm(b.id, hid, (ok, groupId, err) => {
+    if (ok && groupId !== '') {
+      uni.navigateTo({ url: `/pages/collab/room?groupId=${groupId}&hostId=${encodeURIComponent(hid)}` })
+    } else {
+      uni.showToast({ title: err || '打开私聊失败', icon: 'none' })
+    }
+  })
+}
+
+function removeBot(b: BotProfile) {
+  uni.showModal({
+    title: '移除 Bot',
+    content: `确认移除 ${b.name}？`,
+    confirmColor: '#f43f5e',
+    success: (m) => {
+      if (!m.confirm) return
+      const hid = b.hostId || resolveTargetHostId()
+      const conn = connections.get(hid)
+      if (conn == null || !conn.connected) {
+        uni.showToast({ title: '主机离线', icon: 'none' })
+        return
+      }
+      conn.rpc('bots.delete', { id: b.id }, (ok, _r, err) => {
+        if (ok) refreshHostById(hid, true)
+        else uni.showToast({ title: err || '移除失败', icon: 'none' })
+      })
+    },
+  })
+}
+
 function submitGroup() {
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null || grpName.value.trim() === '' || grpWs.value.trim() === '') return
+  if (submittingGroup.value) return
+  if (grpName.value.trim() === '' || grpWs.value.trim() === '') {
+    uni.showToast({ title: '请填写群组名称和项目路径', icon: 'none' })
+    return
+  }
+  const hid = resolveTargetHostId()
+  const conn = connections.get(hid)
+  if (conn == null || !conn.connected) {
+    uni.showToast({ title: '请先连接主机', icon: 'none' })
+    return
+  }
+  submittingGroup.value = true
   conn.rpc('groups.create', {
     name: grpName.value.trim(),
     workspacePath: grpWs.value.trim(),
     isolationMode: grpIso.value,
     memberBotIds: pickedBotIds.value,
   }, (ok, _r, err) => {
+    submittingGroup.value = false
     if (ok) {
       grpName.value = ''
       grpWs.value = ''
       pickedBotIds.value = []
       showGroupForm.value = false
-      refreshActiveHost()
+      refreshHostById(hid, true)
     } else {
-      uni.showToast({ title: err || '建群失败', icon: 'none' })
+      uni.showToast({ title: err || '创建失败', icon: 'none' })
     }
   })
 }
 
-function resumeGroup(groupId: string) {
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
-  conn.rpc('groups.resume', { groupId }, (ok, _r, err) => {
+function resumeGroup(g: GroupWorkspace) {
+  const hid = g.hostId || resolveTargetHostId()
+  const conn = connections.get(hid)
+  if (conn == null || !conn.connected) {
+    uni.showToast({ title: '主机离线', icon: 'none' })
+    return
+  }
+  conn.rpc('groups.resume', { groupId: g.id }, (ok, _r, err) => {
     if (ok) {
-      uni.showToast({ title: '已解除停滞保护', icon: 'none' })
-      refreshActiveHost()
+      uni.showToast({ title: '已恢复协作', icon: 'none' })
+      refreshHostById(hid, true)
     } else {
-      uni.showToast({ title: err, icon: 'none' })
+      uni.showToast({ title: err || '恢复失败', icon: 'none' })
     }
   })
 }
 
-function openGroup(groupId: string) {
-  hubStore.activeGroupId = groupId
-  uni.navigateTo({ url: `/pages/collab/room?groupId=${groupId}` })
+function openGroup(g: GroupWorkspace) {
+  const hid = g.hostId || resolveTargetHostId()
+  hubStore.activeGroupId = g.id
+  hubStore.activeGroupHostId = hid
+  uni.navigateTo({ url: `/pages/collab/room?groupId=${g.id}&hostId=${encodeURIComponent(hid)}` })
 }
 </script>
 
 <style lang="scss" scoped>
-.page-wrap { display: flex; flex-direction: column; height: 100%; }
-.hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 16px; }
-.hdr-title { font-size: 18px; font-weight: 800; color: #eef1f7; }
-.hdr-acts, .row-acts { display: flex; flex-direction: row; }
-.hdr-btn { background-color: #5ea2ff; color: #0b0c0e; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 0 12px; margin-left: 6px; }
-.hdr-btn.sec { background-color: #24262d; color: #eef1f7; }
-.body { flex: 1; padding: 8px 16px; }
-.sec { font-size: 12px; color: #8b93a5; margin: 10px 0 6px; }
-.hint { font-size: 11px; color: #8b93a5; margin-bottom: 6px; }
-.inp { background-color: #141518; color: #eef1f7; border-radius: 8px; padding: 8px; font-size: 12px; margin-bottom: 8px; }
+.page-wrap { display: flex; flex-direction: column; height: 100%; background-color: #0d0f12; }
+.hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 16px 6px; }
+.hdr-title { font-size: 19px; font-weight: 800; color: #f1f4f8; letter-spacing: -0.3px; }
+.hdr-acts, .row-acts, .row-left { display: flex; flex-direction: row; align-items: center; }
+.hdr-btn { height: 28px; line-height: 28px; background-color: #2bc4d8; color: #061317; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 0 11px; margin-left: 5px; }
+.hdr-btn.sec { background-color: #1b1f27; color: #f1f4f8; border: 1px solid rgba(255,255,255,0.09); }
+.body { flex: 1; padding: 2px 16px 18px; }
+.form-card { border-color: rgba(43, 196, 216, 0.28); }
+.form-title { font-size: 14px; font-weight: 700; color: #f1f4f8; margin-bottom: 10px; }
+.sec-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin: 12px 2px 8px; }
+.sec { font-size: 12px; font-weight: 700; color: #768092; }
+.sec-num { font-size: 11px; color: #768092; }
+.inp { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.09); color: #f1f4f8; border-radius: 9px; padding: 9px 10px; font-size: 13px; margin-bottom: 8px; }
 .eng-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
-.eng-pill { font-size: 11px; color: #8b93a5; background-color: #141518; padding: 4px 10px; border-radius: 999px; margin-right: 6px; margin-bottom: 4px; }
-.eng-pill.on { background-color: #22c55e; color: #0b0c0e; font-weight: 700; }
+.eng-pill { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.08); padding: 5px 11px; border-radius: 999px; margin-right: 6px; margin-bottom: 6px; }
+.eng-pill.on { background-color: rgba(43, 196, 216, 0.16); border-color: #2bc4d8; }
+.eng-txt { font-size: 11px; color: #768092; font-weight: 600; }
+.eng-txt.on { color: #2bc4d8; font-weight: 700; }
+.submit-btn { width: 100%; height: 38px; line-height: 38px; background-color: #2bc4d8; color: #061317; font-size: 13px; font-weight: 700; border-radius: 9px; margin-top: 2px; }
+.empty-card { display: flex; flex-direction: row; align-items: center; justify-content: space-between; padding: 14px; }
+.empty-txt { font-size: 13px; color: #768092; }
+.empty-btn { height: 30px; line-height: 30px; background-color: #1b1f27; border: 1px solid rgba(255,255,255,0.1); color: #f1f4f8; font-size: 12px; font-weight: 600; border-radius: 8px; padding: 0 12px; }
 .row-top { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
-.grp-name, .bot-name { font-size: 15px; font-weight: 700; color: #eef1f7; }
-.grp-path, .bot-meta, .empty-txt { font-size: 12px; color: #8b93a5; margin-top: 4px; }
+.grp-name, .bot-name { font-size: 15px; font-weight: 700; color: #f1f4f8; }
+.host-tag { font-size: 10px; color: #768092; background-color: #101318; border: 1px solid rgba(255,255,255,0.08); border-radius: 999px; padding: 1px 6px; margin-left: 6px; }
+.grp-path, .bot-meta { font-size: 12px; color: #768092; margin-top: 5px; word-break: break-all; }
 .bot-card { border-left-width: 3px; border-left-style: solid; }
 .bot-plat { border-width: 1px; border-style: solid; border-radius: 999px; padding: 2px 8px; }
-.bot-eng { font-size: 11px; font-weight: 700; }
-.pill-ok { font-size: 11px; color: #22c55e; }
-.pill-warn { font-size: 11px; color: #f59e0b; background-color: rgba(245,158,11,0.16); padding: 2px 8px; border-radius: 999px; }
+.bot-eng { font-size: 10px; font-weight: 700; }
+.dm-link { font-size: 11px; font-weight: 600; color: #2bc4d8; margin-left: 9px; }
+.del-link { font-size: 11px; color: #f43f5e; margin-left: 9px; }
+.pill-ok { font-size: 11px; color: #2dd4a0; font-weight: 600; }
+.pill-warn { font-size: 11px; color: #f59e0b; background-color: rgba(245,158,11,0.16); padding: 2px 8px; border-radius: 999px; font-weight: 700; }
 </style>

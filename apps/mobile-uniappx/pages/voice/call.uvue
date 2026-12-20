@@ -1,38 +1,52 @@
 <template>
-  <view class="voice-wrap" :style="{ paddingTop: (safeTopPx + 10) + 'px' }">
+  <view class="voice-wrap" :style="{ paddingTop: (safeTopPx + 8) + 'px' }">
     <view class="v-hdr">
-      <text class="v-title">鹊枢 · 三轨实时语音中枢</text>
+      <view class="v-top-row">
+        <button class="back-btn" @click="goBack">返回</button>
+        <text class="v-title">语音中枢</text>
+        <text class="epoch-tag tabular-nums">#{{ epoch }}</text>
+      </view>
       <text class="v-sub">{{ statusText }}</text>
       <view class="mode-row">
-        <text class="chip" :class="{ on: voiceMode === 'l0' }" @click="switchMode('l0')">L0 极速指令</text>
-        <text class="chip" :class="{ on: voiceMode === 'l2-cascaded' }" @click="switchMode('l2-cascaded')">L2 级联对话</text>
-        <text class="chip" :class="{ on: voiceMode === 'realtime' }" @click="switchMode('realtime')">L2 原生实时</text>
+        <text class="chip" :class="{ on: voiceMode === 'l0' }" @click="switchMode('l0')">极速指令</text>
+        <text class="chip" :class="{ on: voiceMode === 'l2-cascaded' }" @click="switchMode('l2-cascaded')">级联对话</text>
+        <text class="chip" :class="{ on: voiceMode === 'realtime' }" @click="switchMode('realtime')">原生实时</text>
       </view>
       <view class="mode-row">
-        <text class="chip" :class="{ on: targetMode === 'auto' }" @click="targetMode = 'auto'">对象：默认 Agent</text>
-        <text class="chip" :class="{ on: targetMode === 'pip' }" @click="targetMode = 'pip'">对象：小鹊 Pip</text>
+        <text class="chip" :class="{ on: targetMode === 'auto' }" @click="targetMode = 'auto'">默认 Agent</text>
+        <text class="chip" :class="{ on: targetMode === 'pip' }" @click="targetMode = 'pip'">小鹊</text>
       </view>
     </view>
 
     <view class="orb-ring" :class="{ active: listening }" @click="toggleListen">
-      <text class="orb-txt">{{ listening ? '正在聆听（点我打断）' : '点击说话' }}</text>
+      <view class="orb-core" :class="{ active: listening }"></view>
+      <text class="orb-txt">{{ listening ? '聆听中' : '点击说话' }}</text>
     </view>
 
-    <view class="mh-card" style="width: 100%;">
-      <text class="k">最近播报回执 (Epoch #{{ epoch }})</text>
-      <text class="v">{{ lastSpoken !== '' ? lastSpoken : '支持“批准 / 拒绝 / 停止 / 查额度 / 谁在干活 / 记待办 xxx”，或直接与 Agent / 小鹊连续对话。' }}</text>
+    <view class="mh-card reply-card">
+      <text class="k">播报回执</text>
+      <text class="v">{{ lastSpoken !== '' ? lastSpoken : '等待语音或指令输入' }}</text>
       <text v-if="telemetryText !== ''" class="tele tabular-nums">{{ telemetryText }}</text>
     </view>
 
-    <view class="quick-row">
-      <input v-model="textDraft" class="q-inp" placeholder="弱网/静音时直接输入语音等价口令…" />
-      <button class="q-send" @click="sendUtterance(textDraft)">发送</button>
-    </view>
+    <view class="bottom-block">
+      <view class="quick-row">
+        <input
+          v-model="textDraft"
+          class="q-inp"
+          placeholder="输入指令，如：查额度 / 批准 / 记待办"
+          confirm-type="send"
+          @confirm="sendUtterance(textDraft)"
+        />
+        <button class="q-send" :disabled="sending" @click="sendUtterance(textDraft)">
+          {{ sending ? '执行中' : '发送' }}
+        </button>
+      </view>
 
-    <view class="v-acts">
-      <button class="v-btn" @click="toggleListen">{{ listening ? '停止录音' : '开始对话' }}</button>
-      <button class="v-btn warn" @click="onBargeIn">开口打断</button>
-      <button class="v-btn ghost" @click="goBack">返回</button>
+      <view class="v-acts">
+        <button class="v-btn" @click="toggleListen">{{ listening ? '停止录音' : '开始说话' }}</button>
+        <button class="v-btn warn" @click="onBargeIn">打断</button>
+      </view>
     </view>
   </view>
 </template>
@@ -46,28 +60,34 @@ import { getBool, getNum, getObj, getStr } from '../../utils/hub-protocol'
 import { connections } from '../../utils/transport'
 
 const listening = ref(false)
+const sending = ref(false)
 const voiceMode = ref('l2-cascaded')
 const targetMode = ref('auto')
 const textDraft = ref('')
-const statusText = ref('L0 ~1ms 本地文法 · L1 流式听写 · L2 级联流式 TTS / Realtime')
+const statusText = ref('就绪')
 
 const epoch = computed(() => hubStore.voiceEpoch)
 const lastSpoken = computed(() => hubStore.voiceLastSpoken)
 const telemetryText = computed(() => {
   const t = hubStore.voiceTelemetry
   if (t == null) return ''
-  return `轨道 ${t.track} · 文法 ${t.l0Ms ?? 0}ms · 端到端 ${t.totalMs ?? 0}ms`
+  return `${t.track} · ${t.totalMs ?? 0}ms`
 })
 
 onMounted(() => {
   const conn = connections.get(hubStore.activeHostId)
-  conn?.rpc('voice.session.start', {
+  if (conn == null || !conn.connected) {
+    statusText.value = '主机未连接'
+    return
+  }
+  conn.rpc('voice.session.start', {
     mode: voiceMode.value,
     groupId: hubStore.activeGroupId !== '' ? hubStore.activeGroupId : null,
   }, (ok, res) => {
     if (ok && res != null) {
       hubStore.voiceSessionId = getStr(res, 'voiceSessionId') ?? ''
       hubStore.voiceEpoch = getNum(res, 'epoch') ?? 1
+      statusText.value = '已就绪'
     }
   })
 })
@@ -75,7 +95,7 @@ onMounted(() => {
 onUnmounted(() => {
   stopVoiceCapture()
   const conn = connections.get(hubStore.activeHostId)
-  if (conn != null && hubStore.voiceSessionId !== '') {
+  if (conn != null && conn.connected && hubStore.voiceSessionId !== '') {
     conn.rpc('voice.session.stop', { voiceSessionId: hubStore.voiceSessionId }, () => {})
   }
 })
@@ -84,12 +104,17 @@ function switchMode(m: string) {
   voiceMode.value = m
   if (m === 'realtime') {
     const conn = connections.get(hubStore.activeHostId)
-    conn?.rpc('voice.session.token', { provider: 'openai' }, (ok, res) => {
+    if (conn == null || !conn.connected) {
+      voiceMode.value = 'l2-cascaded'
+      uni.showToast({ title: '请先连接主机', icon: 'none' })
+      return
+    }
+    conn.rpc('voice.session.token', { provider: 'openai' }, (ok, res) => {
       if (ok && res != null && getBool(res, 'ok') === true) {
-        statusText.value = `Realtime 短效 Token 已签发 (${getStr(res, 'model') ?? ''})`
+        statusText.value = `实时通道就绪 · ${getStr(res, 'model') ?? ''}`
       } else {
         voiceMode.value = 'l2-cascaded'
-        const msg = getStr(res, 'error') ?? '未配置 Realtime 密钥，已自动降级 L2 级联语音'
+        const msg = getStr(res, 'error') ?? '未配置实时密钥，已切换级联模式'
         statusText.value = msg
         uni.showToast({ title: msg, icon: 'none' })
       }
@@ -98,10 +123,15 @@ function switchMode(m: string) {
 }
 
 function sendUtterance(raw: string) {
+  if (sending.value) return
   const text = raw.trim()
   if (text === '') return
   const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
+  if (conn == null || !conn.connected) {
+    uni.showToast({ title: '请先连接主机', icon: 'none' })
+    return
+  }
+  sending.value = true
   textDraft.value = ''
   statusText.value = `识别：${text}`
   conn.rpc('voice.utterance', {
@@ -110,8 +140,9 @@ function sendUtterance(raw: string) {
     t0AudioEnd: Date.now(),
     target: targetMode.value,
   }, (ok, res, err) => {
+    sending.value = false
     if (!ok || res == null) {
-      statusText.value = err || '语音执行失败'
+      statusText.value = err || '执行失败'
       return
     }
     const track = getStr(res, 'track') ?? ''
@@ -128,7 +159,7 @@ function sendUtterance(raw: string) {
         totalMs: getNum(tele, 'totalMs') ?? null,
       }
     }
-    statusText.value = `已路由至 ${track}`
+    statusText.value = track !== '' ? `已路由 · ${track}` : '已完成'
   })
 }
 
@@ -136,14 +167,25 @@ function toggleListen() {
   if (listening.value) {
     listening.value = false
     stopVoiceCapture()
+    statusText.value = '已停止录音'
     return
   }
   listening.value = true
+  statusText.value = '聆听中…'
   startVoiceCapture('call', {
+    onInterimText: (text: string) => {
+      if (text !== '') statusText.value = text
+    },
     onFinalText: (text: string) => {
       listening.value = false
       if (text !== '') sendUtterance(text)
-    }
+      else statusText.value = '未识别到内容'
+    },
+    onError: (err: string) => {
+      listening.value = false
+      statusText.value = err
+      uni.showToast({ title: err, icon: 'none' })
+    },
   })
 }
 
@@ -151,40 +193,53 @@ function onBargeIn() {
   stopVoiceCapture()
   listening.value = false
   const conn = connections.get(hubStore.activeHostId)
-  if (conn == null || hubStore.voiceSessionId === '') return
+  if (conn == null || !conn.connected || hubStore.voiceSessionId === '') {
+    statusText.value = '已打断本地播报'
+    return
+  }
   conn.rpc('voice.barge_in', { voiceSessionId: hubStore.voiceSessionId }, (ok, res) => {
     if (ok && res != null) {
       hubStore.voiceEpoch = getNum(res, 'epoch') ?? (hubStore.voiceEpoch + 1)
-      statusText.value = `已打断播报并清理流 (Epoch #${hubStore.voiceEpoch})`
+      statusText.value = `已打断 · #${hubStore.voiceEpoch}`
     }
   })
 }
 
 function goBack() {
   stopVoiceCapture()
-  uni.navigateBack()
+  uni.navigateBack({
+    fail: () => {
+      uni.switchTab({ url: '/pages/cockpit/index' })
+    },
+  })
 }
 </script>
 
 <style lang="scss" scoped>
-.voice-wrap { display: flex; flex-direction: column; align-items: center; justify-content: space-between; height: 100%; padding: 14px 16px 28px; }
+.voice-wrap { display: flex; flex-direction: column; align-items: center; justify-content: space-between; height: 100%; background-color: #0d0f12; padding: 12px 16px 24px; }
 .v-hdr { display: flex; flex-direction: column; align-items: center; width: 100%; }
-.v-title { font-size: 20px; font-weight: 800; color: #eef1f7; }
-.v-sub { font-size: 12px; color: #8b93a5; text-align: center; margin-top: 6px; }
+.v-top-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 6px; }
+.back-btn { height: 28px; line-height: 28px; background-color: #14171d; border: 1px solid rgba(255,255,255,0.09); color: #c5ccd8; font-size: 11px; font-weight: 600; border-radius: 7px; padding: 0 10px; }
+.v-title { font-size: 17px; font-weight: 800; color: #f1f4f8; }
+.epoch-tag { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 11px; color: #768092; }
+.v-sub { font-size: 12px; color: #768092; text-align: center; margin-top: 4px; }
 .mode-row { display: flex; flex-direction: row; margin-top: 8px; }
-.chip { font-size: 11px; color: #8b93a5; background-color: #1c1d22; padding: 4px 10px; border-radius: 999px; margin: 0 4px; }
-.chip.on { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; }
-.orb-ring { width: 136px; height: 136px; border-radius: 68px; border: 3px solid #5ea2ff; display: flex; align-items: center; justify-content: center; background-color: #1c1d22; }
-.orb-ring.active { border-color: #22c55e; }
-.orb-txt { color: #eef1f7; font-size: 13px; font-weight: 700; text-align: center; padding: 0 12px; }
-.k { font-size: 12px; color: #5ea2ff; font-weight: 700; }
-.v { font-size: 12px; color: #eef1f7; margin-top: 4px; }
-.tele { font-size: 10px; color: #22c55e; margin-top: 6px; }
-.quick-row { display: flex; flex-direction: row; width: 100%; align-items: center; }
-.q-inp { flex: 1; background-color: #1c1d22; color: #eef1f7; border-radius: 10px; padding: 8px 10px; font-size: 12px; margin-right: 8px; }
-.q-send { background-color: #24262d; color: #eef1f7; font-size: 12px; border-radius: 10px; padding: 0 12px; }
-.v-acts { display: flex; flex-direction: row; width: 100%; justify-content: center; }
-.v-btn { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; border-radius: 999px; padding: 0 16px; margin: 0 4px; font-size: 12px; }
-.v-btn.warn { background-color: rgba(245,158,11,0.2); color: #f59e0b; }
-.v-btn.ghost { background-color: #24262d; color: #eef1f7; }
+.chip { font-size: 11px; font-weight: 600; color: #768092; background-color: #14171d; border: 1px solid rgba(255,255,255,0.08); padding: 4px 11px; border-radius: 999px; margin: 0 4px; }
+.chip.on { background-color: rgba(43,196,216,0.14); border-color: #2bc4d8; color: #2bc4d8; font-weight: 700; }
+.orb-ring { width: 132px; height: 132px; border-radius: 66px; border: 2px solid rgba(43,196,216,0.55); display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: #12171f; }
+.orb-ring.active { border-color: #2dd4a0; background-color: rgba(45,212,160,0.08); }
+.orb-core { width: 16px; height: 16px; border-radius: 8px; background-color: #2bc4d8; margin-bottom: 8px; }
+.orb-core.active { background-color: #2dd4a0; }
+.orb-txt { color: #f1f4f8; font-size: 13px; font-weight: 700; }
+.reply-card { width: 100%; }
+.k { font-size: 11px; color: #2bc4d8; font-weight: 700; }
+.v { font-size: 13px; color: #f1f4f8; margin-top: 5px; line-height: 1.5; }
+.tele { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 10px; color: #2dd4a0; margin-top: 6px; }
+.bottom-block { width: 100%; }
+.quick-row { display: flex; flex-direction: row; width: 100%; align-items: center; margin-bottom: 10px; }
+.q-inp { flex: 1; background-color: #14171d; border: 1px solid rgba(255,255,255,0.09); color: #f1f4f8; border-radius: 10px; padding: 9px 11px; font-size: 12px; margin-right: 8px; }
+.q-send { height: 36px; line-height: 36px; background-color: #1b1f27; border: 1px solid rgba(255,255,255,0.1); color: #f1f4f8; font-size: 12px; font-weight: 600; border-radius: 10px; padding: 0 14px; }
+.v-acts { display: flex; flex-direction: row; width: 100%; }
+.v-btn { flex: 1; height: 40px; line-height: 40px; background-color: #2bc4d8; color: #061317; font-weight: 700; border-radius: 10px; font-size: 13px; margin-right: 8px; }
+.v-btn.warn { flex: 0.55; margin-right: 0; background-color: rgba(245,158,11,0.16); border: 1px solid rgba(245,158,11,0.35); color: #f59e0b; }
 </style>

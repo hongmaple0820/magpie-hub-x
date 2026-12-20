@@ -4,6 +4,24 @@ export {
   deriveChannelFromHandshake,
   sealFrame,
   openFrame,
-  requestBiometricConfirm,
 } from '../mp-weixin/index.uts'
 export type { ClientIdentity } from '../mp-weixin/index.uts'
+
+/**
+ * H5 端高危操作二次确认（避免调用小程序专属 Soter API 抛异常）。
+ */
+export function requestBiometricConfirm(reason: string, cb: (verified: boolean) => void): void {
+  try {
+    uni.showModal({
+      title: '高危操作确认',
+      content: reason,
+      confirmText: '确认执行',
+      cancelText: '取消',
+      confirmColor: '#ef4444',
+      success: (m) => cb(Boolean(m.confirm)),
+      fail: () => cb(false),
+    })
+  } catch (_e) {
+    cb(false)
+  }
+}

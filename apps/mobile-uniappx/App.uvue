@@ -20,8 +20,23 @@ onHide(() => {
 
 <style lang="scss">
 page {
-  background-color: #141518;
-  color: #eef1f7;
+  background-color: #0d0f12;
+  color: #f1f4f8;
   font-size: 14px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+view, text, scroll-view, input, textarea, button {
+  box-sizing: border-box;
+}
+button {
+  margin: 0;
+  padding: 0;
+  line-height: 1.4;
+  background-color: transparent;
+  border: none;
+}
+button::after {
+  border: none;
 }
 </style>

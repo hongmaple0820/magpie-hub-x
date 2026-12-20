@@ -1,75 +1,141 @@
 <template>
-  <view class="receipt-sheet">
-    <view class="receipt-head">
-      <text class="receipt-title">MAGPIE HUB · 算力交接小票</text>
-      <text class="receipt-sub tabular-nums">{{ hostName }} · {{ sessionsCount }} 会话</text>
+  <view class="receipt-wrap">
+    <view class="receipt-sheet">
+      <view class="receipt-head">
+        <view class="receipt-brand">
+          <text class="receipt-code">MAGPIE HUB</text>
+          <text class="receipt-title">值班交接单</text>
+        </view>
+        <text class="receipt-status tabular-nums">{{ online ? 'ONLINE' : 'STANDBY' }}</text>
+      </view>
+
+      <view class="receipt-rule"></view>
+
+      <view class="receipt-row">
+        <text class="rk">受控主机</text>
+        <text class="rv">{{ hostName }}</text>
+      </view>
+      <view class="receipt-row">
+        <text class="rk">活跃 / 全部会话</text>
+        <text class="rv tabular-nums">{{ runningCount }} / {{ sessionsCount }}</text>
+      </view>
+      <view class="receipt-row">
+        <text class="rk">待审批事项</text>
+        <text class="rv tabular-nums" :class="{ warn: pendingCount > 0 }">{{ pendingCount }}</text>
+      </view>
+      <view class="receipt-row">
+        <text class="rk">加密通道</text>
+        <text class="rv tabular-nums">{{ trackLabel }}</text>
+      </view>
+
+      <view class="receipt-rule"></view>
+
+      <view class="receipt-foot-row">
+        <text class="receipt-foot">X25519 · ChaCha20</text>
+        <text class="receipt-foot">鹊枢 X · 鸿枫</text>
+      </view>
     </view>
-    <view class="receipt-divider"></view>
-    <view class="receipt-row">
-      <text class="rk">活跃运行中</text>
-      <text class="rv tabular-nums">{{ runningCount }}</text>
-    </view>
-    <view class="receipt-row">
-      <text class="rk">待审批事项</text>
-      <text class="rv tabular-nums">{{ pendingCount }}</text>
-    </view>
-    <view class="receipt-row">
-      <text class="rk">协议加密</text>
-      <text class="rv">X25519 + ChaCha20-Poly1305</text>
-    </view>
-    <view class="receipt-divider"></view>
-    <text class="receipt-foot">鹊枢 X · 鸿枫 (hongmaple)</text>
   </view>
 </template>
 
 <script setup lang="ts">
-defineProps({
-  hostName: { type: String, default: '未连接' },
+import { computed } from 'vue'
+
+const props = defineProps({
+  hostName: { type: String, default: '未配对' },
   sessionsCount: { type: Number, default: 0 },
   runningCount: { type: Number, default: 0 },
-  pendingCount: { type: Number, default: 0 }
+  pendingCount: { type: Number, default: 0 },
+  online: { type: Boolean, default: false },
+  track: { type: String, default: '' },
+  latencyMs: { type: Number, default: 0 },
+})
+
+const trackLabel = computed(() => {
+  if (!props.online) return '未连接'
+  const t = props.track !== '' ? props.track : 'E2EE'
+  return props.latencyMs > 0 ? `${t} · ${props.latencyMs}ms` : t
 })
 </script>
 
 <style lang="scss" scoped>
+.receipt-wrap {
+  margin-bottom: 14px;
+}
 .receipt-sheet {
-  background-color: #f4f5f8;
-  color: #181a20;
+  background-color: #f3efe6;
+  color: #1a1916;
   border-radius: 12px;
-  padding: 14px;
-  margin-bottom: 12px;
+  border: 1px solid rgba(26, 25, 22, 0.12);
+  padding: 15px 16px;
+}
+.receipt-head {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.receipt-brand {
+  display: flex;
+  flex-direction: column;
+}
+.receipt-code {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  color: #0e6e7d;
 }
 .receipt-title {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 800;
-  color: #141518;
+  color: #1a1916;
+  margin-top: 2px;
 }
-.receipt-sub {
-  font-size: 11px;
-  color: #6b7280;
+.receipt-status {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: #0e6e7d;
+  border: 1px solid rgba(14, 110, 125, 0.35);
+  border-radius: 4px;
+  padding: 2px 6px;
 }
-.receipt-divider {
-  border-bottom: 1px dashed rgba(20, 21, 24, 0.22);
-  margin: 8px 0;
+.receipt-rule {
+  border-bottom: 1px dashed rgba(26, 25, 22, 0.22);
+  margin: 10px 0;
 }
 .receipt-row {
   display: flex;
   flex-direction: row;
   justify-content: space-between;
-  margin-bottom: 4px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.receipt-row:last-of-type {
+  margin-bottom: 0;
 }
 .rk {
   font-size: 12px;
-  color: #4b5563;
+  color: #666158;
 }
 .rv {
   font-size: 12px;
   font-weight: 700;
-  color: #141518;
+  color: #1a1916;
+}
+.rv.warn {
+  color: #b45309;
+}
+.receipt-foot-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
 }
 .receipt-foot {
-  font-size: 11px;
-  color: #6b7280;
-  text-align: center;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 10px;
+  color: #666158;
 }
 </style>

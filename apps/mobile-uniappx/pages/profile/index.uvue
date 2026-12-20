@@ -1,76 +1,169 @@
 <template>
   <view class="page-wrap" :style="{ paddingTop: safeTopPx + 'px' }">
     <view class="hdr" :style="{ paddingRight: (16 + capsuleRightPx) + 'px' }">
-      <text class="hdr-title">中枢 · 小鹊工坊 · 穿戴</text>
+      <text class="hdr-title">中枢</text>
+      <button class="hdr-btn" @click="goPair">+ 配对主机</button>
     </view>
+
     <scroll-view class="body" scroll-y="true">
+      <!-- 1. 本机移动端 HUD 与桌宠（独立于远程电脑） -->
       <view class="mh-card">
-        <text class="card-h">已配对主机集群 ({{ hosts.length }})</text>
-        <view v-for="h in hosts" :key="h.hostId" class="host-row" @click="selectHost(h.hostId)">
-          <text class="h-name">{{ h.hostName }} ({{ h.os }})</text>
-          <text class="h-st" :class="{ on: h.online }">{{ h.online ? h.activeTrack : '离线' }}</text>
+        <view class="row-between card-head">
+          <text class="card-h">本机 HUD 与小鹊</text>
+          <text class="meta-num">移动端自身</text>
         </view>
-        <button class="primary-btn" @click="goPair">+ 扫码绑定新电脑</button>
+        <view class="setting-row">
+          <text class="sk">本机悬浮 HUD（灵动岛）</text>
+          <switch :checked="hubStore.localHudEnabled" color="#2bc4d8" @change="onLocalHud" />
+        </view>
+        <view class="setting-row">
+          <text class="sk">本机桌宠小鹊（悬浮 / 画中画）</text>
+          <switch :checked="hubStore.localPetEnabled" color="#2bc4d8" @change="onLocalPet" />
+        </view>
+        <view class="skin-row">
+          <view
+            v-for="s in SKIN_OPTIONS"
+            :key="s.id"
+            class="skin-chip"
+            :class="{ on: hubStore.petSkin === s.id }"
+            @click="pickSkin(s.id)"
+          >
+            <text class="skin-txt" :class="{ on: hubStore.petSkin === s.id }">{{ s.label }}</text>
+          </view>
+          <view
+            v-for="pk in petPacks"
+            :key="pk.id"
+            class="skin-chip"
+            :class="{ on: hubStore.petSkin === pk.skinId }"
+            @click="pickSkin(pk.skinId)"
+          >
+            <text class="skin-txt" :class="{ on: hubStore.petSkin === pk.skinId }">{{ pk.name }}</text>
+          </view>
+        </view>
+        <view class="setting-row">
+          <text class="sk">本机隐私脱敏</text>
+          <switch :checked="hubStore.privacyMode" color="#2bc4d8" @change="onPrivacy" />
+        </view>
+        <view class="setting-row last" @click="goVoice">
+          <text class="sk">语音中枢</text>
+          <text class="sv">进入</text>
+        </view>
       </view>
 
+      <!-- 2. 已配对多主机集群 & 单主机 PC HUD/桌宠远控 -->
       <view class="mh-card">
-        <text class="card-h">小鹊桌宠工坊 & 灵动岛 ({{ petPacks.length }} 套自定义皮肤包)</text>
-        <view class="setting-row">
-          <text class="sk">当前皮肤</text>
-          <text class="sv" @click="cycleSkin">{{ skinLabel }} (点击切换)</text>
+        <view class="row-between card-head">
+          <text class="card-h">主机集群与远控</text>
+          <text class="meta-num tabular-nums">{{ hosts.length }} 台</text>
         </view>
-        <view class="setting-row">
-          <text class="sk">App 外悬浮宠 / iOS 画中画</text>
-          <switch :checked="floatingOn" @change="toggleFloating" />
+        <view v-if="hosts.length === 0" class="empty-line">
+          <text class="empty-txt">尚未绑定电脑主机</text>
         </view>
-        <view class="setting-row">
-          <text class="sk">隐私脱敏模式</text>
-          <switch :checked="hubStore.privacyMode" @change="onPrivacy" />
-        </view>
-        <view v-if="petPacks.length > 0" class="pack-row">
-          <text v-for="pk in petPacks" :key="pk.id" class="pack-chip" :class="{ on: hubStore.petSkin === pk.skinId }" @click="hubStore.petSkin = pk.skinId">{{ pk.name }}</text>
+
+        <view
+          v-for="h in hosts"
+          :key="h.hostId"
+          class="host-block"
+          :class="{ active: h.hostId === focusHostId }"
+          @click="selectHost(h.hostId)"
+        >
+          <view class="host-row">
+            <view class="host-left">
+              <view class="h-dot" :class="{ on: h.online }"></view>
+              <view class="host-txt">
+                <text class="h-name">{{ h.hostName }}</text>
+                <text class="h-sub tabular-nums">{{ h.online ? `${h.activeTrack} · ${h.latencyMs}ms` : '离线' }}</text>
+              </view>
+            </view>
+            <view class="host-ops">
+              <text v-if="!h.online" class="op-link" @click.stop="onReconnect(h.hostId)">重连</text>
+              <text class="op-link danger" @click.stop="onRemoveHost(h.hostId, h.hostName)">移除</text>
+            </view>
+          </view>
+
+          <view v-if="h.online && hubStore.hostData[h.hostId]?.settings != null" class="pc-ctrl-bar" @click.stop>
+            <text
+              class="pc-chip"
+              :class="{ on: hubStore.hostData[h.hostId].settings?.hudMode === 'bar' && hubStore.hostData[h.hostId].settings?.position !== 'left' && hubStore.hostData[h.hostId].settings?.position !== 'right' }"
+              @click="setPcHud(h.hostId, 'bar', 'top-center')"
+            >横条</text>
+            <text
+              class="pc-chip"
+              :class="{ on: hubStore.hostData[h.hostId].settings?.hudMode === 'notch' }"
+              @click="setPcHud(h.hostId, 'notch', 'top-center')"
+            >刘海</text>
+            <text
+              class="pc-chip"
+              :class="{ on: hubStore.hostData[h.hostId].settings?.position === 'left' }"
+              @click="setPcHud(h.hostId, 'bar', 'left')"
+            >左竖</text>
+            <text
+              class="pc-chip"
+              :class="{ on: hubStore.hostData[h.hostId].settings?.position === 'right' }"
+              @click="setPcHud(h.hostId, 'bar', 'right')"
+            >右竖</text>
+            <text
+              class="pc-chip"
+              :class="{ on: hubStore.hostData[h.hostId].settings?.petEnabled }"
+              @click="togglePcPet(h.hostId)"
+            >电脑小鹊</text>
+          </view>
         </view>
       </view>
 
-      <!-- 和小鹊实时双脑对话 -->
+      <!-- 3. 小鹊对话 -->
       <view class="mh-card">
-        <view class="row-between">
-          <text class="card-h">和小鹊聊一聊</text>
-          <text class="sv" @click="onClearChat">清空记录</text>
+        <view class="row-between card-head">
+          <text class="card-h">小鹊对话</text>
+          <text v-if="petChat.length > 0" class="sv" @click="onClearChat">清空</text>
         </view>
         <view v-for="msg in petChat" :key="msg.id" class="chat-row">
-          <text class="chat-role">{{ msg.role === 'user' ? '你' : '小鹊' }}：</text>
+          <text class="chat-role" :class="{ user: msg.role === 'user' }">{{ msg.role === 'user' ? '我' : '小鹊' }}</text>
           <text class="chat-txt">{{ msg.content }}</text>
         </view>
         <view class="inp-row">
-          <input v-model="petDraft" class="inp" placeholder="问：谁在干活 / 查额度 / 记待办 / 飞一下" />
-          <button class="sm-btn" @click="onSendPet">发送</button>
+          <input
+            v-model="petDraft"
+            class="inp"
+            placeholder="问状态、查额度或记待办"
+            confirm-type="send"
+            @confirm="onSendPet"
+          />
+          <button class="sm-btn" :disabled="sendingPet" @click="onSendPet">
+            {{ sendingPet ? '发送中' : '发送' }}
+          </button>
         </view>
       </view>
 
-      <!-- 待办与便签同步 -->
+      <!-- 4. 跨端待办与便签 -->
       <view class="mh-card">
-        <text class="card-h">跨端待办 ({{ todos.length }}) & 便签 ({{ notes.length }})</text>
+        <view class="row-between card-head">
+          <text class="card-h">待办与便签</text>
+          <text class="meta-num tabular-nums">{{ todos.length }} / {{ notes.length }}</text>
+        </view>
         <view class="inp-row">
-          <input v-model="todoDraft" class="inp" placeholder="快速新增一条待办…" />
-          <button class="sm-btn" @click="onAddTodo">记待办</button>
+          <input v-model="todoDraft" class="inp" placeholder="新增待办" confirm-type="done" @confirm="onAddTodo" />
+          <button class="sm-btn" @click="onAddTodo">添加</button>
         </view>
-        <view v-for="td in todos" :key="td.id" class="host-row">
-          <text class="h-name" :class="{ done: td.done }" @click="onToggleTodo(td.id)">{{ td.done ? '☑ ' : '☐ ' }}{{ td.text }}</text>
-          <text class="del-txt" @click="onDeleteTodo(td.id)">删除</text>
+        <view v-for="td in todos" :key="td.id" class="todo-row">
+          <view class="todo-left" @click="onToggleTodo(td.id)">
+            <view class="chk-box" :class="{ checked: td.done }"></view>
+            <text class="todo-txt" :class="{ done: td.done }">{{ td.text }}</text>
+          </view>
+          <text class="op-link danger" @click="onDeleteTodo(td.id)">删</text>
         </view>
-        <view class="inp-row" style="margin-top: 8px;">
-          <input v-model="noteDraft" class="inp" placeholder="随手记一篇便签…" />
-          <button class="sm-btn" @click="onAddNote">存便签</button>
+
+        <view class="inp-row note-inp-row">
+          <input v-model="noteDraft" class="inp" placeholder="新增便签" confirm-type="done" @confirm="onAddNote" />
+          <button class="sm-btn" @click="onAddNote">保存</button>
         </view>
         <view v-for="nt in notes" :key="nt.id" class="note-row">
-          <text class="h-name">{{ nt.pinned ? '📌 ' : '' }}{{ nt.title }}</text>
+          <view class="note-left">
+            <view v-if="nt.pinned" class="pin-dot"></view>
+            <text class="todo-txt">{{ nt.title }}</text>
+          </view>
+          <text class="op-link danger" @click="onDeleteNote(nt.id)">删</text>
         </view>
-      </view>
-
-      <view class="mh-card">
-        <text class="card-h">智能手环 & 语音中枢</text>
-        <text class="card-p">Tier-1 富通知动作与 Tier-2 小米 Vela 手环微端已就绪（rk >= 2 物理屏蔽腕上允许键）；支持 L0/L1/L2 三轨语音。</text>
       </view>
     </scroll-view>
   </view>
@@ -83,75 +176,117 @@ import {
   addHubNote,
   addHubTodo,
   clearPetChat,
+  deleteHubNote,
   deleteHubTodo,
   hubStore,
   loadPetWorkshop,
-  refreshActiveHost,
+  reconnectActiveHost,
+  removeHost,
+  resolveTargetHostId,
   sendPetMessage,
+  setLocalHudEnabled,
+  setLocalPetEnabled,
+  setPetSkin,
+  setPrivacyMode,
+  switchHost,
   toggleHubTodo,
+  updateRemoteHostControl,
 } from '../../stores/hub'
-import { startFloatingPet, stopFloatingPet, triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
+import { triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
+
+const SKIN_OPTIONS = [
+  { id: 'real', label: '林间喜鹊' },
+  { id: 'cyber', label: '赛博灵鹊' },
+  { id: 'ink', label: '水墨团鹊' },
+  { id: 'pixel', label: '像素机甲' },
+  { id: 'spirit', label: '极简星灵' },
+  { id: 'mecha', label: '星轨灵鹊' },
+]
 
 const hosts = computed(() => hubStore.hosts)
+const focusHostId = computed(() => resolveTargetHostId())
 const petPacks = computed(() => hubStore.petPacks)
 const petChat = computed(() => hubStore.petChat)
 const todos = computed(() => hubStore.todos)
 const notes = computed(() => hubStore.notes)
 
-const floatingOn = ref(false)
 const petDraft = ref('')
+const sendingPet = ref(false)
 const todoDraft = ref('')
 const noteDraft = ref('')
-
-const skins = ['real', 'cyber', 'ink', 'pixel', 'spirit', 'mecha']
-const skinNames: Record<string, string> = {
-  real: '林间喜鹊',
-  cyber: '赛博灵鹊',
-  ink: '水墨团鹊',
-  pixel: '像素机甲鹊',
-  spirit: '极简星灵',
-  mecha: '星轨灵鹊'
-}
-const skinLabel = computed(() => {
-  const custom = hubStore.petPacks.find((p) => p.skinId === hubStore.petSkin)
-  if (custom != null) return custom.name
-  return skinNames[hubStore.petSkin] ?? '林间喜鹊'
-})
 
 onMounted(() => {
   loadPetWorkshop()
 })
 
+function onLocalHud(e: UniSwitchChangeEvent) {
+  setLocalHudEnabled(Boolean(e.detail.value))
+}
+
+function onLocalPet(e: UniSwitchChangeEvent) {
+  setLocalPetEnabled(Boolean(e.detail.value))
+}
+
 function selectHost(id: string) {
-  hubStore.activeHostId = id
-  refreshActiveHost()
+  switchHost(id)
+}
+
+function setPcHud(hostId: string, hudMode: string, position: string) {
+  updateRemoteHostControl(hostId, { hudMode, position, edgeAutoOrient: true }, (ok, err) => {
+    uni.showToast({ title: ok ? '已切换电脑 HUD' : (err || '操作失败'), icon: 'none' })
+  })
+}
+
+function togglePcPet(hostId: string) {
+  const cur = hubStore.hostData[hostId]?.settings?.petEnabled ?? true
+  updateRemoteHostControl(hostId, { pet: { enabled: !cur } }, (ok, err) => {
+    uni.showToast({ title: ok ? (!cur ? '已开启电脑小鹊' : '已关闭电脑小鹊') : (err || '操作失败'), icon: 'none' })
+  })
+}
+
+function onReconnect(id: string) {
+  switchHost(id)
+  reconnectActiveHost(id)
+}
+
+function onRemoveHost(id: string, name: string) {
+  uni.showModal({
+    title: '移除主机',
+    content: `确认解绑 ${name}？`,
+    confirmColor: '#f43f5e',
+    success: (m) => {
+      if (m.confirm) removeHost(id)
+    },
+  })
 }
 
 function goPair() {
   uni.navigateTo({ url: '/pages/pair/index' })
 }
 
-function cycleSkin() {
-  const idx = (skins.indexOf(hubStore.petSkin) + 1) % skins.length
-  hubStore.petSkin = skins[idx]
+function goVoice() {
+  uni.navigateTo({ url: '/pages/voice/call' })
 }
 
-function toggleFloating(e: UniSwitchChangeEvent) {
-  floatingOn.value = e.detail.value
-  if (floatingOn.value) startFloatingPet(hubStore.petSkin, hubStore.petMood)
-  else stopFloatingPet()
+function pickSkin(id: string) {
+  setPetSkin(id)
 }
 
 function onPrivacy(e: UniSwitchChangeEvent) {
-  hubStore.privacyMode = e.detail.value
+  setPrivacyMode(Boolean(e.detail.value))
 }
 
 function onSendPet() {
+  if (sendingPet.value) return
   const t = petDraft.value.trim()
   if (t === '') return
-  petDraft.value = ''
+  sendingPet.value = true
   sendPetMessage(t, (ok, act) => {
-    if (ok && act != null) triggerPetHaptic('medium')
+    sendingPet.value = false
+    if (ok) {
+      petDraft.value = ''
+      if (act != null) triggerPetHaptic('medium')
+    }
   })
 }
 
@@ -162,8 +297,9 @@ function onClearChat() {
 function onAddTodo() {
   const t = todoDraft.value.trim()
   if (t === '') return
-  todoDraft.value = ''
-  addHubTodo(t)
+  addHubTodo(t, (ok) => {
+    if (ok) todoDraft.value = ''
+  })
 }
 
 function onToggleTodo(id: string) {
@@ -177,35 +313,65 @@ function onDeleteTodo(id: string) {
 function onAddNote() {
   const b = noteDraft.value.trim()
   if (b === '') return
-  noteDraft.value = ''
-  addHubNote(b)
+  addHubNote(b, (ok) => {
+    if (ok) noteDraft.value = ''
+  })
+}
+
+function onDeleteNote(id: string) {
+  deleteHubNote(id)
 }
 </script>
 
 <style lang="scss" scoped>
-.page-wrap { display: flex; flex-direction: column; height: 100%; }
-.hdr { padding: 10px 16px; }
-.hdr-title { font-size: 18px; font-weight: 800; color: #eef1f7; }
-.body { flex: 1; padding: 8px 16px; }
+.page-wrap { display: flex; flex-direction: column; height: 100%; background-color: #0d0f12; }
+.hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 16px 10px; }
+.hdr-title { font-size: 19px; font-weight: 800; color: #f1f4f8; letter-spacing: -0.3px; }
+.hdr-btn { height: 30px; line-height: 30px; background-color: #2bc4d8; color: #061317; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 0 12px; }
+.body { flex: 1; padding: 4px 16px 18px; }
 .row-between { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
-.card-h { font-size: 14px; font-weight: 700; color: #eef1f7; margin-bottom: 8px; }
-.card-p { font-size: 12px; color: #8b93a5; }
-.host-row, .setting-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
-.h-name, .sk { font-size: 13px; color: #eef1f7; }
-.h-name.done { text-decoration: line-through; color: #8b93a5; }
-.del-txt { font-size: 11px; color: #ef4444; }
-.h-st { font-size: 11px; color: #8b93a5; }
-.h-st.on { color: #22c55e; }
-.sv { font-size: 12px; color: #5ea2ff; }
-.pack-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 8px; }
-.pack-chip { font-size: 11px; background-color: #141518; color: #8b93a5; padding: 4px 10px; border-radius: 999px; margin-right: 6px; }
-.pack-chip.on { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; }
-.chat-row { margin-bottom: 6px; }
-.chat-role { font-size: 11px; color: #5ea2ff; font-weight: 700; }
-.chat-txt { font-size: 12px; color: #eef1f7; }
-.note-row { padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.card-head { margin-bottom: 8px; }
+.card-h { font-size: 14px; font-weight: 700; color: #f1f4f8; }
+.meta-num { font-size: 11px; color: #768092; }
+.empty-line { padding: 6px 0; }
+.empty-txt { font-size: 12px; color: #768092; }
+.host-block { padding: 9px 10px; border-radius: 10px; background-color: #101318; border: 1px solid transparent; margin-bottom: 8px; }
+.host-block.active { border-color: rgba(43, 196, 216, 0.35); background-color: rgba(43, 196, 216, 0.06); }
+.host-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
+.host-left { display: flex; flex-direction: row; align-items: center; flex: 1; }
+.h-dot { width: 7px; height: 7px; border-radius: 4px; background-color: #556070; margin-right: 9px; flex-shrink: 0; }
+.h-dot.on { background-color: #2dd4a0; }
+.host-txt { display: flex; flex-direction: column; }
+.h-name { font-size: 13px; font-weight: 700; color: #f1f4f8; }
+.h-sub { font-size: 11px; color: #768092; margin-top: 2px; }
+.host-ops { display: flex; flex-direction: row; align-items: center; }
+.pc-ctrl-bar { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.06); }
+.pc-chip { font-size: 10px; font-weight: 600; color: #c5ccd8; background-color: #14171d; border: 1px solid rgba(255,255,255,0.09); border-radius: 6px; padding: 3px 8px; margin-right: 5px; margin-bottom: 4px; }
+.pc-chip.on { background-color: rgba(43, 196, 216, 0.16); border-color: #2bc4d8; color: #2bc4d8; font-weight: 700; }
+.op-link { font-size: 11px; font-weight: 600; color: #2bc4d8; margin-left: 10px; }
+.op-link.danger { color: #f43f5e; }
+.skin-row { display: flex; flex-direction: row; flex-wrap: wrap; margin: 10px 0 6px; }
+.skin-chip { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 999px; margin-right: 6px; margin-bottom: 6px; }
+.skin-chip.on { background-color: rgba(43, 196, 216, 0.14); border-color: #2bc4d8; }
+.skin-txt { font-size: 11px; color: #768092; font-weight: 600; }
+.skin-txt.on { color: #2bc4d8; font-weight: 700; }
+.setting-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.setting-row.last { border-bottom-width: 0; padding-bottom: 2px; }
+.sk { font-size: 13px; color: #e4e9f2; }
+.sv { font-size: 12px; font-weight: 600; color: #2bc4d8; }
+.chat-row { display: flex; flex-direction: row; align-items: flex-start; margin-bottom: 7px; }
+.chat-role { font-size: 11px; font-weight: 700; color: #2bc4d8; width: 32px; flex-shrink: 0; }
+.chat-role.user { color: #768092; }
+.chat-txt { flex: 1; font-size: 12px; color: #e4e9f2; line-height: 1.45; }
 .inp-row { display: flex; flex-direction: row; align-items: center; margin-top: 6px; }
-.inp { flex: 1; background-color: #141518; color: #eef1f7; border-radius: 8px; padding: 8px; font-size: 12px; margin-right: 8px; }
-.sm-btn { background-color: #24262d; color: #eef1f7; font-size: 12px; border-radius: 8px; padding: 0 12px; }
-.primary-btn { background-color: #5ea2ff; color: #0b0c0e; font-size: 13px; font-weight: 700; border-radius: 10px; margin-top: 10px; }
+.note-inp-row { margin-top: 12px; }
+.inp { flex: 1; background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.09); color: #f1f4f8; border-radius: 9px; padding: 8px 10px; font-size: 12px; margin-right: 8px; }
+.sm-btn { height: 34px; line-height: 34px; background-color: #1b1f27; border: 1px solid rgba(255,255,255,0.1); color: #f1f4f8; font-size: 12px; font-weight: 600; border-radius: 9px; padding: 0 13px; }
+.todo-row, .note-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.todo-left, .note-left { display: flex; flex-direction: row; align-items: center; flex: 1; }
+.chk-box { width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid #556070; margin-right: 9px; flex-shrink: 0; }
+.chk-box.checked { background-color: #2bc4d8; border-color: #2bc4d8; }
+.pin-dot { width: 6px; height: 6px; border-radius: 3px; background-color: #2bc4d8; margin-right: 8px; flex-shrink: 0; }
+.todo-txt { font-size: 13px; color: #e4e9f2; flex: 1; }
+.todo-txt.done { text-decoration: line-through; color: #768092; }
 </style>

@@ -1,22 +1,41 @@
 <template>
   <view class="mh-card ask-card" :class="'rk-' + item.risk.rank">
     <view class="ask-head">
-      <view class="ask-plat" :style="{ backgroundColor: brand.softBg, borderColor: brand.color }">
-        <text class="ask-glyph" :style="{ color: brand.color }">{{ brand.glyph }}</text>
-        <text class="ask-host" :style="{ color: brand.color }">{{ brand.name }}</text>
+      <view class="ask-head-left">
+        <view class="ask-plat" :style="{ backgroundColor: brand.softBg, borderColor: brand.color }">
+          <text class="ask-glyph" :style="{ color: brand.color }">{{ brand.glyph }}</text>
+          <text class="ask-host" :style="{ color: brand.color }">{{ brand.name }}</text>
+        </view>
+        <text v-if="item.hostName" class="ask-node">{{ item.hostName }}</text>
       </view>
       <text class="ask-risk" :class="'rk-pill-' + item.risk.rank">{{ riskLabel }}</text>
     </view>
+
     <text class="ask-reason">{{ item.reason }}</text>
     <text v-if="item.arguments != null && item.arguments !== ''" class="ask-args">{{ item.arguments }}</text>
 
     <view v-if="showFeedback" class="feedback-box">
-      <input v-model="feedbackText" class="feedback-input" placeholder="输入拒绝理由以纠偏 Agent（可选）" />
+      <input
+        v-model="feedbackText"
+        class="feedback-input"
+        placeholder="填写拒绝原因（可选）"
+        confirm-type="done"
+        @confirm="onDeny"
+      />
     </view>
 
     <view class="ask-actions">
-      <button class="btn-deny" @click="onDeny">{{ showFeedback ? '确认拒绝' : '拒绝' }}</button>
-      <button class="btn-allow" @click="onAllow">{{ item.risk.biometricRequired ? '核验并允许' : '允许一次' }}</button>
+      <button class="btn-deny" :disabled="submitting" @click="onDeny">
+        {{ submitting ? '提交中' : (showFeedback ? '确认拒绝' : '拒绝') }}
+      </button>
+      <button
+        class="btn-allow"
+        :class="{ danger: item.risk.rank >= 2 }"
+        :disabled="submitting"
+        @click="onAllow"
+      >
+        {{ submitting ? '处理中' : (item.risk.biometricRequired ? '核验并允许' : '允许一次') }}
+      </button>
     </view>
   </view>
 </template>
@@ -31,60 +50,94 @@ import { requestBiometricConfirm } from '@/uni_modules/magpie-crypto-uts'
 import { triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
 
 const props = defineProps({
-  item: { type: Object as PropType<InboxItem>, required: true }
+  item: { type: Object as PropType<InboxItem>, required: true },
 })
 
 const showFeedback = ref(false)
 const feedbackText = ref('')
+const submitting = ref(false)
 const brand = computed(() => agentBrand(props.item.host))
 
 const riskLabel = computed(() => {
   const r = props.item.risk.rank
-  if (r >= 3) return 'CRITICAL 高危'
-  if (r === 2) return 'HIGH 风险'
-  if (r === 1) return 'CONFIRM 复核'
-  return 'LOW 低危'
+  if (r >= 3) return '高危拦截'
+  if (r === 2) return '高风险'
+  if (r === 1) return '需复核'
+  return '低风险'
 })
 
 function onAllow() {
+  if (submitting.value) return
   if (props.item.risk.biometricRequired) {
     triggerPetHaptic('heavy')
-    requestBiometricConfirm(`确认放行高危操作：${props.item.reason}`, (ok) => {
+    requestBiometricConfirm(props.item.reason, (ok) => {
       if (!ok) return
+      submitting.value = true
       answerInboxAsk(props.item, 'allowed-once', '', true, (resOk, err) => {
-        if (!resOk) uni.showToast({ title: err, icon: 'none' })
+        submitting.value = false
+        if (!resOk) uni.showToast({ title: err || '操作失败', icon: 'none' })
       })
     })
     return
   }
   triggerPetHaptic('medium')
+  submitting.value = true
   answerInboxAsk(props.item, 'allowed-once', '', false, (resOk, err) => {
-    if (!resOk) uni.showToast({ title: err, icon: 'none' })
+    submitting.value = false
+    if (!resOk) uni.showToast({ title: err || '操作失败', icon: 'none' })
   })
 }
 
 function onDeny() {
+  if (submitting.value) return
   if (!showFeedback.value) {
     showFeedback.value = true
     return
   }
   triggerPetHaptic('light')
-  answerInboxAsk(props.item, 'rejected', feedbackText.value, false, (resOk, err) => {
-    if (!resOk) uni.showToast({ title: err, icon: 'none' })
+  submitting.value = true
+  answerInboxAsk(props.item, 'rejected', feedbackText.value.trim(), false, (resOk, err) => {
+    submitting.value = false
+    if (!resOk) uni.showToast({ title: err || '操作失败', icon: 'none' })
   })
 }
 </script>
 
 <style lang="scss" scoped>
+.ask-card {
+  border-left-width: 3px;
+  border-left-style: solid;
+  border-left-color: #2bc4d8;
+}
+.ask-card.rk-1 {
+  border-left-color: #f59e0b;
+}
+.ask-card.rk-2,
 .ask-card.rk-3 {
-  border-color: rgba(239, 68, 68, 0.7);
+  border-color: rgba(244, 63, 94, 0.42);
+  border-left-color: #f43f5e;
+  background-color: rgba(244, 63, 94, 0.05);
 }
 .ask-head {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+}
+.ask-head-left {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.ask-node {
+  font-size: 10px;
+  color: #768092;
+  background-color: #101318;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 2px 7px;
+  margin-left: 6px;
 }
 .ask-plat {
   display: flex;
@@ -96,7 +149,7 @@ function onDeny() {
   padding: 2px 8px;
 }
 .ask-glyph {
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 800;
   margin-right: 4px;
 }
@@ -107,55 +160,77 @@ function onDeny() {
 .ask-risk {
   font-size: 11px;
   font-weight: 700;
-  color: #22c55e;
-}
-.rk-pill-2, .rk-pill-3 {
-  color: #ef4444;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: rgba(45, 212, 160, 0.14);
+  color: #2dd4a0;
 }
 .rk-pill-1 {
+  background-color: rgba(245, 158, 11, 0.15);
   color: #f59e0b;
 }
+.rk-pill-2,
+.rk-pill-3 {
+  background-color: rgba(244, 63, 94, 0.16);
+  color: #f43f5e;
+}
 .ask-reason {
-  color: #eef1f7;
+  color: #f1f4f8;
   font-size: 14px;
   font-weight: 600;
-  margin-bottom: 6px;
+  line-height: 1.45;
+  margin-bottom: 8px;
 }
 .ask-args {
-  background-color: #141518;
-  color: #8b93a5;
+  background-color: #0d0f12;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  color: #c5ccd8;
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
   font-size: 11px;
-  padding: 8px;
+  line-height: 1.45;
+  padding: 8px 10px;
   border-radius: 8px;
   margin-bottom: 10px;
+  word-break: break-all;
 }
 .feedback-input {
-  background-color: #141518;
-  color: #eef1f7;
+  background-color: #0d0f12;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f1f4f8;
   border-radius: 8px;
-  padding: 8px;
+  padding: 9px 10px;
   font-size: 12px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 .ask-actions {
   display: flex;
   flex-direction: row;
   justify-content: flex-end;
+  align-items: center;
 }
 .btn-deny {
-  background-color: rgba(239, 68, 68, 0.16);
-  color: #ef4444;
+  height: 34px;
+  line-height: 34px;
+  background-color: rgba(244, 63, 94, 0.14);
+  color: #f43f5e;
   font-size: 12px;
+  font-weight: 600;
   border-radius: 8px;
   padding: 0 14px;
   margin-right: 8px;
 }
 .btn-allow {
-  background-color: #5ea2ff;
-  color: #0b0c0e;
+  height: 34px;
+  line-height: 34px;
+  background-color: #2bc4d8;
+  color: #061317;
   font-size: 12px;
   font-weight: 700;
   border-radius: 8px;
-  padding: 0 14px;
+  padding: 0 16px;
+}
+.btn-allow.danger {
+  background-color: #f43f5e;
+  color: #ffffff;
 }
 </style>

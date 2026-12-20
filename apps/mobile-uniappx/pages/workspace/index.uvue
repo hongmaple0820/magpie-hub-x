@@ -1,49 +1,62 @@
 <template>
   <view class="ws-wrap">
-    <view class="mh-card">
-      <text class="title">工作区管理 · {{ currentRoot }}</text>
+    <view class="mh-card top-card">
+      <text class="root-path">{{ currentRoot }}</text>
       <view class="seg-bar">
-        <text class="seg" :class="{ on: tab === 'files' }" @click="switchTab('files')">文件树</text>
-        <text class="seg" :class="{ on: tab === 'diff' }" @click="switchTab('diff')">Git Diff</text>
+        <text class="seg" :class="{ on: tab === 'files' }" @click="switchTab('files')">文件</text>
+        <text class="seg" :class="{ on: tab === 'diff' }" @click="switchTab('diff')">Diff</text>
         <text class="seg" :class="{ on: tab === 'worktree' }" @click="switchTab('worktree')">Worktree</text>
         <text class="seg" :class="{ on: tab === 'checkpoints' }" @click="switchTab('checkpoints')">检查点</text>
       </view>
     </view>
 
     <scroll-view class="ws-scroll" scroll-y="true">
-      <!-- 文件树与源码预览 -->
       <view v-if="tab === 'files'">
+        <view v-if="relDir !== '.'" class="dir-bar">
+          <text class="dir-crumb">{{ relDir }}</text>
+          <text class="dir-up" @click="goParentDir">上级目录</text>
+        </view>
         <view class="mh-card">
-          <view v-for="ent in entries" :key="ent.path" class="file-row" @click="openFile(ent)">
-            <text class="file-name">{{ ent.type === 'dir' ? '📁 ' : '📄 ' }}{{ ent.path }}</text>
-            <text class="file-sz tabular-nums">{{ ent.type === 'file' ? ent.size + 'B' : '' }}</text>
+          <view v-for="ent in entries" :key="ent.path" class="file-row" @click="onTapEntry(ent)">
+            <view class="file-left">
+              <text class="kind-tag" :class="ent.type">{{ ent.type === 'dir' ? 'DIR' : 'FILE' }}</text>
+              <text class="file-name">{{ ent.path }}</text>
+            </view>
+            <text class="file-sz tabular-nums">{{ ent.type === 'file' ? formatBytes(ent.size) : '' }}</text>
           </view>
-          <text v-if="entries.length === 0" class="desc">暂无文件或主机未连接</text>
+          <text v-if="entries.length === 0" class="desc">目录为空或主机未连接</text>
         </view>
         <view v-if="previewPath !== ''" class="mh-card">
-          <text class="title">{{ previewPath }} {{ previewTruncated ? '(已截断前64KB)' : '' }}</text>
+          <view class="row-between preview-hdr">
+            <text class="title">{{ previewPath }}{{ previewTruncated ? '（已截断）' : '' }}</text>
+            <text class="dir-up" @click="previewPath = ''">关闭</text>
+          </view>
           <text class="code-pre">{{ previewContent }}</text>
         </view>
       </view>
 
-      <!-- 行级 Diff 审查 -->
       <view v-if="tab === 'diff'" class="mh-card">
+        <view class="row-between preview-hdr">
+          <text class="title">代码变更</text>
+          <text class="dir-up" @click="loadDiff">刷新</text>
+        </view>
         <view v-if="untracked.length > 0" class="untracked-box">
-          <text class="desc">未追踪新文件 ({{ untracked.length }})：{{ untracked.join(', ') }}</text>
+          <text class="desc">未追踪文件 ({{ untracked.length }})：{{ untracked.join(', ') }}</text>
         </view>
         <view v-for="(ln, idx) in diffLines" :key="idx" class="diff-row">
           <text class="diff-line" :class="ln.kind">{{ ln.text }}</text>
         </view>
-        <text v-if="diffLines.length === 0" class="desc">(工作区干净，或非 Git 目录)</text>
+        <text v-if="diffLines.length === 0" class="desc">工作区无变更</text>
       </view>
 
-      <!-- Git Worktree 隔离舱 -->
       <view v-if="tab === 'worktree'">
         <view class="mh-card">
-          <text class="title">创建新分支隔离工作区 (Git Worktree)</text>
+          <text class="title">新建分支工作区</text>
           <input v-model="wtBranch" class="ws-input" placeholder="分支名，例如 feat/mobile-fix" />
-          <input v-model="wtDir" class="ws-input" placeholder="目标路径（相对工作区或绝对路径）" />
-          <button class="sm-btn" @click="createWt">创建 Worktree</button>
+          <input v-model="wtDir" class="ws-input" placeholder="目标路径" />
+          <button class="sm-btn" :disabled="creatingWt" @click="createWt">
+            {{ creatingWt ? '创建中' : '创建 Worktree' }}
+          </button>
         </view>
         <view v-for="w in worktrees" :key="w.path" class="mh-card">
           <view class="row-between">
@@ -54,16 +67,22 @@
         </view>
       </view>
 
-      <!-- 零污染隐藏 Git Ref 检查点 -->
       <view v-if="tab === 'checkpoints'">
         <view class="mh-card">
-          <button class="sm-btn" @click="createCp">+ 立即保存零污染隐藏检查点</button>
+          <button class="sm-btn" :disabled="savingCp" @click="createCp">
+            {{ savingCp ? '保存中' : '+ 创建隐藏检查点' }}
+          </button>
         </view>
         <view v-for="cp in checkpoints" :key="cp.ref" class="mh-card">
-          <text class="file-name">#{{ cp.seq }} · {{ cp.commitSha.slice(0, 10) }}</text>
-          <text class="desc">{{ cp.ref }}</text>
+          <view class="row-between">
+            <text class="file-name tabular-nums">#{{ cp.seq }} · {{ cp.commitSha.slice(0, 10) }}</text>
+            <button class="restore-btn" @click="restoreCp(cp)">回滚</button>
+          </view>
+          <text class="desc mono">{{ cp.ref }}</text>
         </view>
-        <text v-if="checkpoints.length === 0" class="mh-card desc">暂无检查点记录</text>
+        <view v-if="checkpoints.length === 0" class="mh-card">
+          <text class="desc">暂无检查点</text>
+        </view>
       </view>
     </scroll-view>
   </view>
@@ -71,12 +90,15 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { hubStore } from '../../stores/hub'
+import { onLoad } from '@dcloudio/uni-app'
+import { hubStore, resolveTargetHostId } from '../../stores/hub'
 import { connections } from '../../utils/transport'
 import { getArr, getBool, getStr } from '../../utils/hub-protocol'
 import type { CheckpointItem, DiffLine, JsonObject, WorkspaceEntry, WorktreeItem } from '../../utils/hub-protocol'
 
 const tab = ref('files')
+const relDir = ref('.')
+const routeRoot = ref('')
 const entries = ref<WorkspaceEntry[]>([])
 const previewPath = ref('')
 const previewContent = ref('')
@@ -87,8 +109,19 @@ const worktrees = ref<WorktreeItem[]>([])
 const checkpoints = ref<CheckpointItem[]>([])
 const wtBranch = ref('')
 const wtDir = ref('')
+const creatingWt = ref(false)
+const savingCp = ref(false)
+
+onLoad((options) => {
+  const r = options?.['root']
+  if (typeof r === 'string' && r.trim() !== '') {
+    try { routeRoot.value = decodeURIComponent(r) } catch (_e) { routeRoot.value = r }
+  }
+})
 
 const currentRoot = computed(() => {
+  if (routeRoot.value !== '') return routeRoot.value
+  if (hubStore.workspaceRootOverride !== '') return hubStore.workspaceRootOverride
   const g = hubStore.groups.find((x) => x.id === hubStore.activeGroupId)
   return g?.workspacePath ?? '.'
 })
@@ -96,6 +129,12 @@ const currentRoot = computed(() => {
 onMounted(() => {
   loadTree()
 })
+
+function formatBytes(n: number): string {
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)}MB`
+  if (n >= 1024) return `${(n / 1024).toFixed(1)}KB`
+  return `${n}B`
+}
 
 function switchTab(t: string) {
   tab.value = t
@@ -106,19 +145,37 @@ function switchTab(t: string) {
 }
 
 function loadTree() {
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
-  conn.rpc('workspaces.tree', { root: currentRoot.value, relDir: '.', depth: 2 }, (ok, res) => {
+  const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+  if (conn == null || !conn.connected) return
+  conn.rpc('workspaces.tree', { root: currentRoot.value, relDir: relDir.value, depth: 2 }, (ok, res, err) => {
     if (ok && res != null) {
-      entries.value = (getArr<WorkspaceEntry>(res, 'items') ?? [])
+      entries.value = getArr<WorkspaceEntry>(res, 'items') ?? []
+    } else if (err !== '') {
+      uni.showToast({ title: err, icon: 'none' })
     }
   })
 }
 
-function openFile(ent: WorkspaceEntry) {
-  if (ent.type !== 'file') return
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
+function goParentDir() {
+  if (relDir.value === '.') return
+  const parts = relDir.value.split('/').filter(Boolean)
+  parts.pop()
+  relDir.value = parts.length > 0 ? parts.join('/') : '.'
+  loadTree()
+}
+
+function onTapEntry(ent: WorkspaceEntry) {
+  if (ent.type === 'dir') {
+    relDir.value = ent.path
+    previewPath.value = ''
+    loadTree()
+    return
+  }
+  const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+  if (conn == null || !conn.connected) {
+    uni.showToast({ title: '主机未连接', icon: 'none' })
+    return
+  }
   conn.rpc('workspaces.file', { root: currentRoot.value, relPath: ent.path }, (ok, res, err) => {
     if (ok && res != null) {
       previewPath.value = getStr(res, 'path') ?? ent.path
@@ -131,25 +188,25 @@ function openFile(ent: WorkspaceEntry) {
 }
 
 function loadDiff() {
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
+  const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+  if (conn == null || !conn.connected) return
   conn.rpc('workspaces.diff', { root: currentRoot.value }, (ok, res, err) => {
     if (ok && res != null) {
       const raw = getStr(res, 'diff') ?? ''
-      untracked.value = (getArr<string>(res, 'untracked') ?? [])
+      untracked.value = getArr<string>(res, 'untracked') ?? []
       diffLines.value = raw.split('\n').filter((x) => x !== '').slice(0, 300).map((line): DiffLine => {
         const kind = line.startsWith('+') ? 'add' : (line.startsWith('-') ? 'del' : (line.startsWith('@@') ? 'hunk' : 'ctx'))
         return { kind, text: line }
       })
     } else {
-      uni.showToast({ title: err, icon: 'none' })
+      uni.showToast({ title: err || '读取 Diff 失败', icon: 'none' })
     }
   })
 }
 
 function loadWorktrees() {
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
+  const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+  if (conn == null || !conn.connected) return
   conn.rpc('workspaces.worktrees', { root: currentRoot.value }, (ok, res) => {
     if (ok && res != null) {
       const raw = getArr<JsonObject>(res, 'worktrees') ?? []
@@ -163,13 +220,23 @@ function loadWorktrees() {
 }
 
 function createWt() {
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null || wtBranch.value.trim() === '' || wtDir.value.trim() === '') return
+  if (creatingWt.value) return
+  if (wtBranch.value.trim() === '' || wtDir.value.trim() === '') {
+    uni.showToast({ title: '请填写分支名和路径', icon: 'none' })
+    return
+  }
+  const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+  if (conn == null || !conn.connected) {
+    uni.showToast({ title: '主机未连接', icon: 'none' })
+    return
+  }
+  creatingWt.value = true
   conn.rpc('workspaces.worktree.create', {
     root: currentRoot.value,
     branchName: wtBranch.value.trim(),
     targetDir: wtDir.value.trim(),
   }, (ok, _r, err) => {
+    creatingWt.value = false
     if (ok) {
       wtBranch.value = ''
       wtDir.value = ''
@@ -181,58 +248,111 @@ function createWt() {
 }
 
 function removeWt(targetDir: string) {
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
-  conn.rpc('workspaces.worktree.remove', { root: currentRoot.value, targetDir }, (ok, _r, err) => {
-    if (ok) loadWorktrees()
-    else uni.showToast({ title: err || '移除失败', icon: 'none' })
+  uni.showModal({
+    title: '移除 Worktree',
+    content: targetDir,
+    confirmColor: '#f43f5e',
+    success: (m) => {
+      if (!m.confirm) return
+      const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+      if (conn == null || !conn.connected) return
+      conn.rpc('workspaces.worktree.remove', { root: currentRoot.value, targetDir }, (ok, _r, err) => {
+        if (ok) loadWorktrees()
+        else uni.showToast({ title: err || '移除失败', icon: 'none' })
+      })
+    },
   })
 }
 
 function loadCheckpoints() {
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
+  const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+  if (conn == null || !conn.connected) return
   conn.rpc('workspaces.checkpoint.list', {
     root: currentRoot.value,
     sessionId: hubStore.activeGroupId || 'default',
   }, (ok, res) => {
     if (ok && res != null) {
-      checkpoints.value = (getArr<CheckpointItem>(res, 'checkpoints') ?? [])
+      checkpoints.value = getArr<CheckpointItem>(res, 'checkpoints') ?? []
     }
   })
 }
 
 function createCp() {
-  const conn = connections.get(hubStore.activeHostId)
-  if (conn == null) return
+  if (savingCp.value) return
+  const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+  if (conn == null || !conn.connected) {
+    uni.showToast({ title: '主机未连接', icon: 'none' })
+    return
+  }
+  savingCp.value = true
   conn.rpc('workspaces.checkpoint.create', {
     root: currentRoot.value,
     sessionId: hubStore.activeGroupId || 'default',
-    seq: Date.now()
+    seq: Date.now(),
   }, (ok, _res, err) => {
-    uni.showToast({ title: ok ? '已保存零污染隐藏检查点' : err, icon: 'none' })
+    savingCp.value = false
+    uni.showToast({ title: ok ? '检查点已保存' : (err || '保存失败'), icon: 'none' })
     if (ok) loadCheckpoints()
+  })
+}
+
+function restoreCp(cp: CheckpointItem) {
+  uni.showModal({
+    title: '回滚到检查点',
+    content: `将恢复工作区文件至 #${cp.seq} (${cp.commitSha.slice(0, 8)})`,
+    confirmText: '确认回滚',
+    confirmColor: '#f59e0b',
+    success: (m) => {
+      if (!m.confirm) return
+      const conn = connections.get(hubStore.activeGroupHostId || resolveTargetHostId())
+      if (conn == null || !conn.connected) {
+        uni.showToast({ title: '主机未连接', icon: 'none' })
+        return
+      }
+      conn.rpc('workspaces.checkpoint.restore', {
+        root: currentRoot.value,
+        sessionId: hubStore.activeGroupId || 'default',
+        seq: cp.seq,
+        ref: cp.ref,
+      }, (ok, _res, err) => {
+        uni.showToast({ title: ok ? '已回滚工作区' : (err || '回滚失败'), icon: 'none' })
+        if (ok) loadDiff()
+      })
+    },
   })
 }
 </script>
 
 <style lang="scss" scoped>
-.ws-wrap { display: flex; flex-direction: column; height: 100%; padding: 12px 16px; }
-.title { font-size: 14px; font-weight: 700; color: #eef1f7; margin-bottom: 8px; }
-.desc { font-size: 11px; color: #8b93a5; margin-top: 2px; }
-.seg-bar { display: flex; flex-direction: row; }
-.seg { flex: 1; text-align: center; padding: 6px 0; font-size: 11px; color: #8b93a5; background-color: #141518; border-radius: 8px; margin-right: 4px; }
-.seg.on { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; }
+.ws-wrap { display: flex; flex-direction: column; height: 100%; background-color: #0d0f12; padding: 12px 16px; }
+.top-card { padding: 12px; }
+.root-path { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 12px; color: #c5ccd8; margin-bottom: 10px; word-break: break-all; }
+.title { font-size: 14px; font-weight: 700; color: #f1f4f8; margin-bottom: 8px; }
+.desc { font-size: 12px; color: #768092; margin-top: 4px; word-break: break-all; }
+.desc.mono { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 11px; }
+.seg-bar { display: flex; flex-direction: row; padding: 3px; background-color: #0d0f12; border-radius: 9px; }
+.seg { flex: 1; text-align: center; padding: 6px 0; font-size: 11px; font-weight: 600; color: #768092; border-radius: 6px; }
+.seg.on { background-color: #1b1f27; color: #2bc4d8; font-weight: 700; }
 .ws-scroll { flex: 1; }
-.file-row, .row-between { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
-.file-name { font-size: 12px; color: #eef1f7; }
-.file-sz { font-size: 11px; color: #8b93a5; }
-.code-pre { font-size: 11px; color: #d6deeb; background-color: #141518; padding: 8px; border-radius: 8px; }
-.diff-line { font-size: 11px; color: #8b93a5; }
-.diff-line.add { color: #22c55e; }
-.diff-line.del { color: #ef4444; }
-.diff-line.hunk { color: #5ea2ff; font-weight: 700; }
-.ws-input { background-color: #141518; color: #eef1f7; border-radius: 8px; padding: 8px; font-size: 12px; margin-bottom: 8px; }
-.sm-btn { background-color: #5ea2ff; color: #0b0c0e; font-size: 12px; font-weight: 700; border-radius: 8px; padding: 0 12px; }
-.mini-danger { background-color: rgba(239,68,68,0.16); color: #ef4444; font-size: 11px; border-radius: 6px; padding: 0 8px; }
+.dir-bar { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 2px 2px 8px; }
+.dir-crumb { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 11px; color: #2bc4d8; }
+.dir-up { font-size: 12px; font-weight: 600; color: #2bc4d8; }
+.preview-hdr { margin-bottom: 6px; }
+.file-row, .row-between { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.file-row:last-child { border-bottom-width: 0; }
+.file-left { display: flex; flex-direction: row; align-items: center; flex: 1; min-width: 0; margin-right: 8px; }
+.kind-tag { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 9px; font-weight: 700; padding: 2px 5px; border-radius: 4px; margin-right: 8px; flex-shrink: 0; background-color: #1b1f27; color: #768092; }
+.kind-tag.dir { background-color: rgba(43,196,216,0.14); color: #2bc4d8; }
+.file-name { font-size: 12px; color: #f1f4f8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-sz { font-size: 11px; color: #768092; flex-shrink: 0; }
+.code-pre { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 11px; line-height: 1.5; color: #d6deeb; background-color: #0d0f12; padding: 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-all; }
+.untracked-box { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.diff-line { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 11px; line-height: 1.5; color: #768092; word-break: break-all; }
+.diff-line.add { color: #2dd4a0; }
+.diff-line.del { color: #f43f5e; }
+.diff-line.hunk { color: #2bc4d8; font-weight: 700; }
+.ws-input { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.09); color: #f1f4f8; border-radius: 9px; padding: 9px 10px; font-size: 12px; margin-bottom: 8px; }
+.sm-btn { width: 100%; height: 38px; line-height: 38px; background-color: #2bc4d8; color: #061317; font-size: 13px; font-weight: 700; border-radius: 9px; }
+.mini-danger { height: 26px; line-height: 26px; background-color: rgba(244,63,94,0.14); color: #f43f5e; font-size: 11px; font-weight: 600; border-radius: 6px; padding: 0 10px; }
+.restore-btn { height: 26px; line-height: 26px; background-color: rgba(245,158,11,0.16); color: #f59e0b; font-size: 11px; font-weight: 700; border-radius: 6px; padding: 0 10px; }
 </style>

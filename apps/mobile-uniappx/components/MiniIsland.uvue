@@ -1,7 +1,7 @@
 <template>
-  <view class="mini-island" :class="island.tightestLevel" @click="onTap">
+  <view v-if="enabled" class="mini-island" :class="island.tightestLevel" @click="onTap">
     <view class="island-left">
-      <view class="island-dot" :class="{ pulse: island.runningCount > 0 || island.pendingCount > 0 }"></view>
+      <view class="island-dot" :class="{ active: island.active, warn: island.pendingCount > 0 }"></view>
       <view v-if="activeBrands.length > 0" class="brand-pips">
         <view
           v-for="b in activeBrands"
@@ -15,8 +15,8 @@
     </view>
     <text class="island-txt">{{ island.headline }}</text>
     <view class="island-badges">
-      <text v-if="island.runningCount > 0" class="badge-run tabular-nums">{{ island.runningCount }}⚡</text>
-      <text v-if="island.pendingCount > 0" class="badge-ask tabular-nums">{{ island.pendingCount }}!</text>
+      <text v-if="island.runningCount > 0" class="badge-run tabular-nums">{{ island.runningCount }} 运行</text>
+      <text v-if="island.pendingCount > 0" class="badge-ask tabular-nums">{{ island.pendingCount }} 待批</text>
     </view>
   </view>
 </template>
@@ -28,6 +28,7 @@ import { agentBrand } from '../utils/agents'
 import type { AgentBrandMeta } from '../utils/agents'
 
 const island = computed(() => hubStore.island)
+const enabled = computed(() => hubStore.localHudEnabled)
 
 const activeBrands = computed((): AgentBrandMeta[] => {
   const seen = new Set<string>()
@@ -57,14 +58,18 @@ function onTap() {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  background-color: #0b0d12;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: #101318;
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 999px;
-  padding: 6px 12px;
-  margin: 4px 16px 6px;
+  padding: 7px 12px;
+  margin: 4px 16px 8px;
+}
+.mini-island.ok {
+  border-color: rgba(43, 196, 216, 0.24);
 }
 .mini-island.warn {
-  border-color: rgba(245, 158, 11, 0.6);
+  border-color: rgba(245, 158, 11, 0.45);
+  background-color: rgba(245, 158, 11, 0.06);
 }
 .island-left {
   display: flex;
@@ -76,10 +81,13 @@ function onTap() {
   width: 7px;
   height: 7px;
   border-radius: 4px;
-  background-color: #22c55e;
+  background-color: #556070;
   margin-right: 6px;
 }
-.mini-island.warn .island-dot {
+.island-dot.active {
+  background-color: #2dd4a0;
+}
+.island-dot.warn {
   background-color: #f59e0b;
 }
 .brand-pips {
@@ -103,28 +111,33 @@ function onTap() {
 }
 .island-txt {
   flex: 1;
-  color: #eef1f7;
+  color: #e4e9f2;
   font-size: 12px;
   font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .island-badges {
   display: flex;
   flex-direction: row;
+  align-items: center;
+  margin-left: 6px;
 }
 .badge-run {
-  color: #22c55e;
-  background-color: rgba(34, 197, 94, 0.16);
+  color: #2dd4a0;
+  background-color: rgba(45, 212, 160, 0.14);
   border-radius: 999px;
-  padding: 1px 6px;
+  padding: 2px 7px;
   font-size: 10px;
   font-weight: 700;
   margin-left: 4px;
 }
 .badge-ask {
   color: #f59e0b;
-  background-color: rgba(245, 158, 11, 0.2);
+  background-color: rgba(245, 158, 11, 0.16);
   border-radius: 999px;
-  padding: 1px 6px;
+  padding: 2px 7px;
   font-size: 10px;
   font-weight: 700;
   margin-left: 4px;

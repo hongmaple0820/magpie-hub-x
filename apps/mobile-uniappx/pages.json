@@ -63,9 +63,9 @@
     }
   ],
   "tabBar": {
-    "color": "#7D8594",
-    "selectedColor": "#5EA2FF",
-    "backgroundColor": "#141518",
+    "color": "#6E7685",
+    "selectedColor": "#2BC4D8",
+    "backgroundColor": "#0D0F12",
     "borderStyle": "black",
     "list": [
       {
@@ -103,7 +103,7 @@
   "globalStyle": {
     "navigationBarTextStyle": "white",
     "navigationBarTitleText": "鹊枢 X",
-    "navigationBarBackgroundColor": "#141518",
-    "backgroundColor": "#141518"
+    "navigationBarBackgroundColor": "#0D0F12",
+    "backgroundColor": "#0D0F12"
   }
 }

@@ -1,49 +1,109 @@
 <template>
   <view class="page-wrap" :style="{ paddingTop: safeTopPx + 'px' }">
+    <view class="hdr" :style="{ paddingRight: (16 + capsuleRightPx) + 'px' }">
+      <text class="hdr-title">算力与情报</text>
+      <view class="hdr-acts">
+        <button class="hdr-chip" @click="toggleCurrency">{{ currency }}</button>
+        <button class="hdr-chip" @click="onTogglePolarity">{{ polarity === 'remaining' ? '余量' : '已用' }}</button>
+      </view>
+    </view>
+
+    <HostSwitcher />
+
     <view class="seg-bar">
+      <text class="seg-item" :class="{ on: tab === 'intel' }" @click="tab = 'intel'">重置与资讯</text>
       <text class="seg-item" :class="{ on: tab === 'quotas' }" @click="tab = 'quotas'">套餐额度</text>
       <text class="seg-item" :class="{ on: tab === 'usage' }" @click="tab = 'usage'">用量花费</text>
-      <text class="seg-item" :class="{ on: tab === 'intel' }" @click="tab = 'intel'">情报雷达</text>
     </view>
 
     <scroll-view class="body" scroll-y="true">
-      <!-- ── Tab 1: 套餐额度 ── -->
-      <view v-if="tab === 'quotas'">
+      <!-- ── 独立情报与 8 家重置监控（零 PC 依赖，离线/未配对依然可用） ── -->
+      <view v-if="tab === 'intel'">
         <view class="bar-row">
-          <text class="bar-hint">极性：{{ polarity === 'remaining' ? '剩余百分比' : '已用百分比' }}</text>
-          <view class="bar-acts">
-            <text class="chip-btn" @click="togglePolarity">切换显示</text>
-            <text class="chip-btn primary" @click="onRefreshQuotas">刷新额度</text>
+          <text class="bar-label">
+            {{ intel != null ? (intel.standalone ? '独立直连模式' : '主机共识模式') : '独立模式' }} · 8 家供应商
+          </text>
+          <button class="chip-btn primary" :disabled="refreshingI || hubStore.intelLoading" @click="onRefreshIntel">
+            {{ refreshingI || hubStore.intelLoading ? '同步中' : '刷新' }}
+          </button>
+        </view>
+
+        <view v-if="intel != null" class="mh-card">
+          <view class="row-between card-head">
+            <text class="card-h">官方重置与状态监控</text>
+            <text class="win-meta tabular-nums">预告 {{ intel.pendingCount }} · 在线 {{ intel.agreedCount }}</text>
+          </view>
+          <view v-for="r in intel.resets" :key="r.provider" class="reset-row">
+            <view class="row-between">
+              <text class="tbl-name">{{ r.label }}</text>
+              <text class="pill" :class="resetBadgeClass(r)">{{ resetBadgeText(r) }}</text>
+            </view>
+            <text v-if="r.pendingTitle !== ''" class="ok-txt">{{ r.pendingTitle }} {{ r.pendingWindow }}</text>
+            <text v-else-if="r.latestTitle !== ''" class="card-p">{{ r.latestTitle }}{{ r.latestConfirmTime ? ' · ' + r.latestConfirmTime : '' }}</text>
+            <text v-else-if="r.vendorStatusText && r.vendorStatusText !== ''" class="card-p">{{ r.vendorStatusText }}</text>
+            <text v-else-if="r.compareNote !== ''" class="win-meta">{{ r.compareNote }}</text>
           </view>
         </view>
 
-        <view v-if="quotas == null" class="mh-card">
-          <text class="card-h">等待连接主机读取额度</text>
-          <text class="card-p">配对或在线后将真实同步本机 Claude / Codex 窗口及全部 Magpie Provider 配额（绝不显示模拟假数）。</text>
+        <view v-if="intel != null && intel.hotTopics.length > 0" class="mh-card">
+          <view class="row-between card-head">
+            <text class="card-h">AI 热点资讯</text>
+            <text class="win-meta tabular-nums">Top {{ intel.hotTopics.length }}</text>
+          </view>
+          <view v-for="h in intel.hotTopics" :key="h.rank + h.title" class="hot-row">
+            <text class="hot-rank tabular-nums">{{ h.rank }}</text>
+            <text class="hot-title">{{ h.title }}</text>
+          </view>
+        </view>
+
+        <view v-if="intel != null" class="mh-card">
+          <view class="row-between card-head">
+            <text class="card-h">免费算力模型</text>
+            <text class="win-meta tabular-nums">{{ intel.freeCount }}</text>
+          </view>
+          <view v-if="intel.freeModels.length === 0" class="win-meta">点击上方刷新拉取 OpenRouter :free 清单</view>
+          <view v-for="d in intel.freeModels" :key="d.id" class="tbl-row">
+            <text class="tbl-name">{{ d.name }}</text>
+            <text class="tbl-val tabular-nums">{{ d.contextLength != null ? Math.round(d.contextLength / 1024) + 'K' : d.source }}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- ── 套餐额度（支持多主机聚合与单主机视角） ── -->
+      <view v-if="tab === 'quotas'">
+        <view class="bar-row">
+          <text class="bar-label">{{ scopeLabel }}</text>
+          <button class="chip-btn primary" :disabled="refreshingQ" @click="onRefreshQuotas">
+            {{ refreshingQ ? '同步中' : '刷新' }}
+          </button>
+        </view>
+
+        <view v-if="quotas == null" class="mh-card empty-card">
+          <text class="empty-txt">绑定主机后同步真实额度</text>
+          <button class="empty-btn" @click="goPair">去配对</button>
         </view>
 
         <view v-else>
           <view v-if="quotas.staleCount > 0" class="mh-card warn-card">
-            <text class="warn-txt">⚠ 发现 {{ quotas.staleCount }} 个数据源读数已陈旧 (>30min)，建议先核验上游通道。</text>
+            <text class="warn-txt">{{ quotas.staleCount }} 个上游配额读数已过期</text>
           </view>
 
-          <view v-for="c in quotas.clients" :key="c.client" class="mh-card">
+          <view v-for="c in quotas.clients" :key="c.client + c.label" class="mh-card">
             <view class="row-between">
-              <text class="card-h">{{ c.client.toUpperCase() }} {{ c.plan !== '' ? '(' + c.plan + ')' : '' }}</text>
-              <text class="pill" :class="c.status === 'ok' ? 'ok' : 'muted'">{{ c.status }}</text>
+              <text class="card-h">{{ c.client.toUpperCase() }}{{ c.plan !== '' ? ' · ' + c.plan : '' }}</text>
+              <text class="pill" :class="c.status === 'ok' ? 'ok' : 'muted'">{{ c.status === 'ok' ? '正常' : c.status }}</text>
             </view>
-            <text v-if="c.label !== ''" class="card-p">账号：{{ privacy ? '***' : c.label }}</text>
-            <text v-if="c.notice !== ''" class="card-p">{{ c.notice }}</text>
+            <text v-if="c.label !== ''" class="card-p">{{ privacy ? '***' : c.label }}</text>
             <view v-if="c.sessionPercent != null" class="win-row">
               <view class="row-between">
-                <text class="win-k">5h 会话窗口</text>
+                <text class="win-k">5h 窗口</text>
                 <text class="win-v tabular-nums">{{ formatPct(c.sessionPercent) }}</text>
               </view>
               <view class="bar-bg"><view class="bar-fg" :class="barClass(c.sessionPercent)" :style="{ width: barWidth(c.sessionPercent) }"></view></view>
             </view>
             <view v-if="c.weekPercent != null" class="win-row">
               <view class="row-between">
-                <text class="win-k">7d 全模型周窗</text>
+                <text class="win-k">7d 周窗</text>
                 <text class="win-v tabular-nums">{{ formatPct(c.weekPercent) }}</text>
               </view>
               <view class="bar-bg"><view class="bar-fg" :class="barClass(c.weekPercent)" :style="{ width: barWidth(c.weekPercent) }"></view></view>
@@ -53,10 +113,10 @@
           <view v-for="p in quotas.providers" :key="p.id" class="mh-card">
             <view class="row-between">
               <text class="card-h">{{ p.name }}</text>
-              <text class="pill" :class="p.stale ? 'warn' : 'ok'">{{ p.freshness }}</text>
+              <text class="pill" :class="p.stale ? 'warn' : 'ok'">{{ p.stale ? '过期' : p.freshness }}</text>
             </view>
-            <text v-if="p.user !== ''" class="card-p">{{ privacy ? '***' : p.user }} {{ p.plan !== '' ? '· ' + p.plan : '' }}</text>
-            <text v-if="p.limitNoticeReason !== ''" class="warn-txt">429/限流提醒：{{ p.limitNoticeReason }}</text>
+            <text v-if="p.user !== ''" class="card-p">{{ privacy ? '***' : p.user }}{{ p.plan !== '' ? ' · ' + p.plan : '' }}</text>
+            <text v-if="p.limitNoticeReason !== ''" class="warn-txt">{{ p.limitNoticeReason }}</text>
             <view v-for="w in p.windows" :key="w.name" class="win-row">
               <view class="row-between">
                 <text class="win-k">{{ w.name }}</text>
@@ -65,105 +125,69 @@
               <view v-if="w.percent != null" class="bar-bg">
                 <view class="bar-fg" :class="barClass(w.percent)" :style="{ width: barWidth(w.percent) }"></view>
               </view>
-              <text v-if="w.resetsAt !== '' || w.runsOut !== ''" class="win-meta">
-                {{ w.resetsAt !== '' ? '重置: ' + w.resetsAt : '' }} {{ w.runsOut !== '' ? '· 预计耗尽: ' + w.runsOut : '' }}
+              <text v-if="w.resetsAt !== '' || w.runsOut !== ''" class="win-meta tabular-nums">
+                {{ w.resetsAt !== '' ? '重置 ' + w.resetsAt : '' }}{{ w.runsOut !== '' ? ' · 预计耗尽 ' + w.runsOut : '' }}
               </text>
             </view>
           </view>
         </view>
       </view>
 
-      <!-- ── Tab 2: 用量花费 ── -->
+      <!-- ── 用量花费（含多主机来源明细） ── -->
       <view v-if="tab === 'usage'">
         <view class="bar-row">
           <view class="pill-grp">
             <text v-for="pd in ['24h', '7d', '30d', '90d']" :key="pd" class="chip-btn" :class="{ primary: period === pd }" @click="switchUsage(pd, scope)">{{ pd }}</text>
           </view>
           <view class="pill-grp">
-            <text class="chip-btn" :class="{ primary: scope === 'all' }" @click="switchUsage(period, 'all')">全本机</text>
-            <text class="chip-btn" :class="{ primary: scope === 'gateway' }" @click="switchUsage(period, 'gateway')">仅网关</text>
+            <text class="chip-btn" :class="{ primary: scope === 'all' }" @click="switchUsage(period, 'all')">全部</text>
+            <text class="chip-btn" :class="{ primary: scope === 'gateway' }" @click="switchUsage(period, 'gateway')">网关</text>
           </view>
         </view>
 
-        <view v-if="usage == null" class="mh-card">
-          <text class="card-h">等待连接主机读取用量</text>
-          <text class="card-p">连接后展示双口径（网关账簿 + 27 类本地转录）Token 统计、缓存省钱与模型开销。</text>
+        <view v-if="usage == null" class="mh-card empty-card">
+          <text class="empty-txt">绑定主机后统计 Token 与费用</text>
+          <button class="empty-btn" @click="goPair">去配对</button>
         </view>
 
         <view v-else>
           <view class="kpi-row">
             <view class="mh-card kpi-box">
-              <text class="win-k">总 Token ({{ usage.period }})</text>
+              <text class="win-k">总 Token · {{ usage.period }}</text>
               <text class="kpi-num tabular-nums">{{ formatTokens(usage.totalTokens) }}</text>
-              <text class="win-meta">输入 {{ formatTokens(usage.inTokens) }} / 输出 {{ formatTokens(usage.outTokens) }}</text>
+              <text class="win-meta tabular-nums">入 {{ formatTokens(usage.inTokens) }} / 出 {{ formatTokens(usage.outTokens) }}</text>
             </view>
             <view class="mh-card kpi-box">
-              <text class="win-k">估算花费 / 缓存省钱</text>
-              <text class="kpi-num tabular-nums">\${{ usage.costUsd.toFixed(2) }}</text>
-              <text class="win-meta ok-txt">缓存省 \${{ usage.cacheSavedUsd.toFixed(2) }}</text>
+              <text class="win-k">费用估算</text>
+              <text class="kpi-num tabular-nums">{{ formatCost(usage.costUsd) }}</text>
+              <text class="win-meta ok-txt tabular-nums">缓存省 {{ formatCost(usage.cacheSavedUsd) }}</text>
+            </view>
+          </view>
+
+          <view v-if="perHostUsage.length > 1" class="mh-card">
+            <text class="card-h">按主机拆分</text>
+            <view v-for="hu in perHostUsage" :key="hu.hostId" class="tbl-row">
+              <text class="tbl-name">{{ hu.hostName }}</text>
+              <text class="tbl-val tabular-nums">{{ formatTokens(hu.tokens) }} · {{ formatCost(hu.costUsd) }}</text>
             </view>
           </view>
 
           <view class="mh-card">
             <view class="row-between">
-              <text class="card-h">按客户端拆分</text>
-              <text class="win-meta">{{ usage.scanning ? '后台扫描补全中…' : usage.events + ' 次调用' }}</text>
+              <text class="card-h">按客户端</text>
+              <text class="win-meta tabular-nums">{{ usage.scanning ? '扫描中' : usage.events + ' 次' }}</text>
             </view>
             <view v-for="c in usage.byClient" :key="c.client" class="tbl-row">
-              <text class="tbl-name">{{ c.client }} ({{ c.source }})</text>
-              <text class="tbl-val tabular-nums">{{ formatTokens(c.total) }} · \${{ c.costUsd.toFixed(2) }}</text>
+              <text class="tbl-name">{{ c.client }}</text>
+              <text class="tbl-val tabular-nums">{{ formatTokens(c.total) }} · {{ formatCost(c.costUsd) }}</text>
             </view>
           </view>
 
           <view v-if="usage.byModel.length > 0" class="mh-card">
-            <text class="card-h">热门模型排行</text>
+            <text class="card-h">热门模型</text>
             <view v-for="m in usage.byModel" :key="m.model" class="tbl-row">
               <text class="tbl-name">{{ m.model }}</text>
               <text class="tbl-val tabular-nums">{{ formatTokens(m.total) }}</text>
-            </view>
-          </view>
-        </view>
-      </view>
-
-      <!-- ── Tab 3: 情报雷达 ── -->
-      <view v-if="tab === 'intel'">
-        <view class="bar-row">
-          <text class="bar-hint">{{ intel != null ? (intel.offline ? '离线模式' : '多源实时共识') : '未加载' }}</text>
-          <text class="chip-btn primary" @click="onRefreshIntel">强制拉取</text>
-        </view>
-
-        <view v-if="intel == null" class="mh-card">
-          <text class="card-h">等待连接主机读取情报雷达</text>
-          <text class="card-p">汇总 AIHOT / Si Reset / 官方状态多源重置核验与 OpenRouter :free 免费模型清单。</text>
-        </view>
-
-        <view v-else>
-          <view class="mh-card">
-            <text class="card-h">官方重置多源共识 (待生效 {{ intel.pendingCount }} · 一致 {{ intel.agreedCount }})</text>
-            <view v-for="r in intel.resets" :key="r.provider" class="reset-row">
-              <view class="row-between">
-                <text class="tbl-name">{{ r.label }}</text>
-                <text class="pill" :class="r.consensus === 'agreed' ? 'ok' : 'warn'">{{ r.consensus }}</text>
-              </view>
-              <text v-if="r.pendingTitle !== ''" class="ok-txt">预告：{{ r.pendingTitle }} {{ r.pendingWindow }}</text>
-              <text v-if="r.latestTitle !== ''" class="card-p">最近：{{ r.latestTitle }} ({{ r.latestConfirmTime }})</text>
-              <text v-if="r.compareNote !== ''" class="win-meta">{{ r.compareNote }}</text>
-            </view>
-          </view>
-
-          <view class="mh-card">
-            <text class="card-h">免费算力羊毛 (:free 总计 {{ intel.freeCount }})</text>
-            <view v-for="d in intel.freeModels" :key="d.id" class="tbl-row">
-              <text class="tbl-name">{{ d.name }}</text>
-              <text class="tbl-val">{{ d.contextLength != null ? Math.round(d.contextLength / 1024) + 'K' : d.source }}</text>
-            </view>
-          </view>
-
-          <view class="mh-card">
-            <text class="card-h">情报源健康度</text>
-            <view v-for="h in intel.providersHealth" :key="h.id" class="tbl-row">
-              <text class="tbl-name">{{ h.name }}</text>
-              <text class="tbl-val">{{ h.status }} {{ h.latencyMs != null ? h.latencyMs + 'ms' : '' }}</text>
             </view>
           </view>
         </view>
@@ -173,32 +197,91 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { safeTopPx } from '../../utils/layout'
+import { computed, onMounted, ref } from 'vue'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout'
+import type { IntelResetProvider } from '../../utils/hub-protocol'
 import {
   hubStore,
   loadComputeUsage,
+  loadStandaloneIntel,
   refreshComputeIntel,
   refreshComputeQuotas,
+  toggleCurrency,
+  toggleQuotaPolarity,
 } from '../../stores/hub'
+import HostSwitcher from '../../components/HostSwitcher.uvue'
 
-const tab = ref('quotas')
+const USD_TO_CNY = 7.25
+
+const tab = ref('intel')
+const refreshingQ = ref(false)
+const refreshingI = ref(false)
+
 const quotas = computed(() => hubStore.quotas)
 const usage = computed(() => hubStore.usage)
-const intel = computed(() => hubStore.intel)
+const intel = computed(() => hubStore.intel ?? hubStore.standaloneIntel)
 const period = computed(() => hubStore.usagePeriod)
 const scope = computed(() => hubStore.usageScope)
 const polarity = computed(() => hubStore.quotaPolarity)
+const currency = computed(() => hubStore.currency)
 const privacy = computed(() => hubStore.privacyMode)
 
-function togglePolarity() {
-  hubStore.quotaPolarity = hubStore.quotaPolarity === 'remaining' ? 'used' : 'remaining'
+const scopeLabel = computed(() => {
+  if (hubStore.hosts.length === 0) return '实时配额'
+  if (hubStore.hostScope === 'all') return `全部主机 (${hubStore.hosts.length})`
+  const h = hubStore.hosts.find((x) => x.hostId === hubStore.hostScope)
+  return h != null ? h.hostName : '实时配额'
+})
+
+const perHostUsage = computed(() => {
+  if (hubStore.hostScope !== 'all') return []
+  const rows: Array<{ hostId: string; hostName: string; tokens: number; costUsd: number }> = []
+  for (let i = 0; i < hubStore.hosts.length; i++) {
+    const h = hubStore.hosts[i]
+    const u = hubStore.hostData[h.hostId]?.usage
+    if (u != null) {
+      rows.push({ hostId: h.hostId, hostName: h.hostName, tokens: u.totalTokens, costUsd: u.costUsd })
+    }
+  }
+  return rows.sort((a, b) => b.tokens - a.tokens)
+})
+
+onMounted(() => {
+  if (hubStore.hosts.length === 0) {
+    loadStandaloneIntel(false)
+  }
+})
+
+function resetBadgeText(r: IntelResetProvider): string {
+  if (r.pendingTitle !== '') return '预告'
+  if (r.consensus === 'agreed') return '一致'
+  if (r.consensus === 'ahead') return '领先'
+  if (r.consensus === 'status-ok' || r.vendorHealthy === true) return '正常'
+  if (r.consensus === 'status-degraded' || r.vendorHealthy === false) return '异常'
+  if (r.latestTitle !== '') return '已录'
+  return '待刷新'
+}
+
+function resetBadgeClass(r: IntelResetProvider): string {
+  if (r.pendingTitle !== '') return 'warn'
+  if (r.consensus === 'status-degraded' || r.vendorHealthy === false) return 'crit'
+  if (r.consensus === 'agreed' || r.consensus === 'status-ok' || r.vendorHealthy === true || r.latestTitle !== '') return 'ok'
+  return 'muted'
+}
+
+function onTogglePolarity() {
+  toggleQuotaPolarity()
+}
+
+function formatCost(usd: number): string {
+  if (currency.value === 'CNY') return `¥${(usd * USD_TO_CNY).toFixed(2)}`
+  return `$${usd.toFixed(2)}`
 }
 
 function formatPct(usedPct: number | null): string {
   if (usedPct == null) return '--'
   const val = polarity.value === 'remaining' ? Math.max(0, 100 - usedPct) : usedPct
-  return `${Math.round(val)}% ${polarity.value === 'remaining' ? '余' : '用'}`
+  return `${Math.round(val)}%`
 }
 
 function barWidth(usedPct: number | null): string {
@@ -221,8 +304,9 @@ function formatTokens(n: number): string {
 }
 
 function onRefreshQuotas() {
-  refreshComputeQuotas()
-  uni.showToast({ title: '正在同步多源额度', icon: 'none' })
+  if (refreshingQ.value) return
+  refreshingQ.value = true
+  refreshComputeQuotas(() => { refreshingQ.value = false })
 }
 
 function switchUsage(pd: string, sc: string) {
@@ -230,47 +314,67 @@ function switchUsage(pd: string, sc: string) {
 }
 
 function onRefreshIntel() {
-  refreshComputeIntel(true)
-  uni.showToast({ title: '正在拉取多源情报', icon: 'none' })
+  if (refreshingI.value) return
+  refreshingI.value = true
+  refreshComputeIntel(true, () => { refreshingI.value = false })
+}
+
+function goPair() {
+  uni.navigateTo({ url: '/pages/pair/index' })
 }
 </script>
 
 <style lang="scss" scoped>
-.page-wrap { display: flex; flex-direction: column; height: 100%; }
-.seg-bar { display: flex; flex-direction: row; padding: 10px 16px; }
-.seg-item { flex: 1; text-align: center; padding: 8px 0; color: #8b93a5; background-color: #1c1d22; border-radius: 8px; margin: 0 4px; font-size: 12px; }
-.seg-item.on { color: #0b0c0e; background-color: #5ea2ff; font-weight: 700; }
-.body { flex: 1; padding: 8px 16px; }
+.page-wrap { display: flex; flex-direction: column; height: 100%; background-color: #0d0f12; }
+.hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 16px 6px; }
+.hdr-title { font-size: 19px; font-weight: 800; color: #f1f4f8; letter-spacing: -0.3px; }
+.hdr-acts { display: flex; flex-direction: row; }
+.hdr-chip { height: 28px; line-height: 28px; background-color: #14171d; border: 1px solid rgba(255,255,255,0.09); color: #c5ccd8; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 0 11px; margin-left: 6px; }
+.seg-bar { display: flex; flex-direction: row; margin: 0 16px 10px; padding: 3px; background-color: #14171d; border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; }
+.seg-item { flex: 1; text-align: center; padding: 7px 0; color: #768092; border-radius: 7px; font-size: 12px; font-weight: 600; }
+.seg-item.on { color: #2bc4d8; background-color: #1b1f27; font-weight: 700; }
+.body { flex: 1; padding: 0 16px 18px; }
 .bar-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.bar-hint { font-size: 11px; color: #8b93a5; }
-.bar-acts, .pill-grp { display: flex; flex-direction: row; }
-.chip-btn { background-color: #1c1d22; color: #eef1f7; font-size: 11px; padding: 4px 10px; border-radius: 999px; margin-left: 6px; }
-.chip-btn.primary { background-color: #5ea2ff; color: #0b0c0e; font-weight: 700; }
+.bar-label { font-size: 12px; font-weight: 700; color: #768092; }
+.pill-grp { display: flex; flex-direction: row; }
+.chip-btn { height: 28px; line-height: 28px; background-color: #14171d; border: 1px solid rgba(255,255,255,0.08); color: #c5ccd8; font-size: 11px; font-weight: 600; padding: 0 10px; border-radius: 999px; margin-right: 5px; }
+.chip-btn.primary { background-color: #2bc4d8; border-color: #2bc4d8; color: #061317; font-weight: 700; }
+.empty-card { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
+.empty-txt { font-size: 13px; color: #768092; }
+.empty-btn { height: 30px; line-height: 30px; background-color: #2bc4d8; color: #061317; font-size: 12px; font-weight: 700; border-radius: 8px; padding: 0 12px; }
 .row-between { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
-.card-h { font-size: 14px; font-weight: 700; color: #eef1f7; margin-bottom: 4px; }
-.card-p { font-size: 12px; color: #8b93a5; }
-.pill { font-size: 10px; padding: 2px 8px; border-radius: 999px; }
-.pill.ok { background-color: rgba(34, 197, 94, 0.16); color: #22c55e; }
-.pill.warn { background-color: rgba(245, 158, 11, 0.16); color: #f59e0b; }
-.pill.muted { background-color: #24262d; color: #8b93a5; }
-.warn-card { border: 1px solid rgba(245, 158, 11, 0.45); }
-.warn-txt { font-size: 11px; color: #f59e0b; margin-top: 4px; }
-.ok-txt { font-size: 11px; color: #22c55e; }
-.win-row { margin-top: 8px; }
-.win-k { font-size: 12px; color: #eef1f7; }
-.win-v { font-size: 12px; color: #5ea2ff; font-weight: 700; }
-.win-meta { font-size: 10px; color: #8b93a5; margin-top: 2px; }
-.bar-bg { height: 6px; background-color: #141518; border-radius: 3px; margin-top: 4px; overflow: hidden; }
-.bar-fg { height: 6px; border-radius: 3px; }
-.bar-fg.ok { background-color: #22c55e; }
+.card-head { margin-bottom: 6px; }
+.card-h { font-size: 14px; font-weight: 700; color: #f1f4f8; }
+.card-p { font-size: 12px; color: #768092; margin-top: 3px; }
+.pill { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; flex-shrink: 0; }
+.pill.ok { background-color: rgba(45, 212, 160, 0.14); color: #2dd4a0; }
+.pill.warn { background-color: rgba(245, 158, 11, 0.15); color: #f59e0b; }
+.pill.crit { background-color: rgba(244, 63, 94, 0.16); color: #f43f5e; }
+.pill.muted { background-color: #1b1f27; color: #768092; }
+.warn-card { border-color: rgba(245, 158, 11, 0.4); background-color: rgba(245, 158, 11, 0.06); }
+.warn-txt { font-size: 12px; color: #f59e0b; margin-top: 4px; }
+.ok-txt { font-size: 11px; color: #2dd4a0; margin-top: 3px; }
+.win-row { margin-top: 10px; }
+.win-k { font-size: 12px; color: #c5ccd8; }
+.win-v { font-size: 12px; color: #2bc4d8; font-weight: 700; }
+.win-meta { font-size: 11px; color: #768092; margin-top: 3px; }
+.bar-bg { height: 5px; background-color: #0d0f12; border-radius: 3px; margin-top: 5px; overflow: hidden; }
+.bar-fg { height: 5px; border-radius: 3px; }
+.bar-fg.ok { background-color: #2dd4a0; }
 .bar-fg.warn { background-color: #f59e0b; }
-.bar-fg.crit { background-color: #ef4444; }
+.bar-fg.crit { background-color: #f43f5e; }
 .kpi-row { display: flex; flex-direction: row; }
 .kpi-box { flex: 1; margin-right: 8px; }
 .kpi-box:last-child { margin-right: 0; }
-.kpi-num { font-size: 20px; font-weight: 800; color: #5ea2ff; margin: 4px 0; }
-.tbl-row { display: flex; flex-direction: row; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
-.tbl-name { font-size: 12px; color: #eef1f7; }
-.tbl-val { font-size: 12px; color: #8b93a5; }
-.reset-row { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.kpi-num { font-size: 20px; font-weight: 800; color: #2bc4d8; margin: 5px 0; }
+.tbl-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.tbl-row:last-child { border-bottom-width: 0; }
+.tbl-name { font-size: 12px; color: #f1f4f8; flex: 1; margin-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbl-val { font-size: 12px; color: #768092; flex-shrink: 0; }
+.reset-row { padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.reset-row:last-child { border-bottom-width: 0; padding-bottom: 2px; }
+.hot-row { display: flex; flex-direction: row; align-items: flex-start; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.hot-row:last-child { border-bottom-width: 0; }
+.hot-rank { width: 20px; font-size: 11px; font-weight: 800; color: #2bc4d8; flex-shrink: 0; }
+.hot-title { flex: 1; font-size: 12px; color: #e4e9f2; line-height: 1.45; }
 </style>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="鹊枢 X">
+  <defs>
+    <linearGradient id="bg" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#172230"/>
+      <stop offset="1" stop-color="#0d0f12"/>
+    </linearGradient>
+    <linearGradient id="celadon" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#7ce3ef"/>
+      <stop offset="0.55" stop-color="#2bc4d8"/>
+      <stop offset="1" stop-color="#0e6e7d"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+  <circle cx="64" cy="56" r="30" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="5"/>
+  <circle cx="64" cy="56" r="30" fill="none" stroke="url(#celadon)" stroke-width="5" stroke-linecap="round" stroke-dasharray="136 190" transform="rotate(-90 64 56)"/>
+  <path d="M46 62 Q58 47 78 46 Q71 57 59 63 L50 69 Z" fill="#f3efe6"/>
+  <circle cx="71" cy="50" r="2" fill="#f59e0b"/>
+  <path d="M26 96 Q64 81 102 96 L94 100 Q64 89 34 100 Z" fill="url(#celadon)"/>
+</svg>

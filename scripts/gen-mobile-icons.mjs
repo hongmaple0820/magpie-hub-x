@@ -127,14 +127,14 @@ const ICONS = {
 };
 
 for (const [name, draw] of Object.entries(ICONS)) {
-  for (const [suffix, hex] of [["", "#7D8594"], ["-active", "#5EA2FF"]]) {
+  for (const [suffix, hex] of [["", "#6E7685"], ["-active", "#2BC4D8"]]) {
     const c = makeCanvas(81, hex);
     draw(c);
     writeFileSync(join(TABBAR_DIR, `${name}${suffix}.png`), encodePng(81, 81, c.buf));
   }
 }
 
-const logo = makeCanvas(192, "#5EA2FF");
+const logo = makeCanvas(192, "#2BC4D8");
 logo.rect(16, 16, 160, 160, 38, 12);
 logo.circle(96, 96, 42, 12);
 logo.circle(96, 96, 16, 0);

@@ -1,42 +1,34 @@
 <template>
-  <view class="pip-perch" :style="{ opacity: hiddenOverlay ? 0.15 : 1 }">
+  <view v-if="petEnabled" class="pip-perch" :style="{ opacity: hiddenOverlay ? 0.14 : 1 }">
     <view v-if="bubbleText !== ''" class="pip-bubble" @click="onBubbleTap">
       <text class="pip-bubble-txt">{{ bubbleText }}</text>
     </view>
-    <view class="pip-body" :class="mood" @click="onPoke" @longpress="onLongPress">
-      <view class="pip-crest"></view>
-      <view class="pip-eye left"></view>
-      <view class="pip-eye right"></view>
-      <view class="pip-beak"></view>
-      <text class="pip-tag">{{ moodTag }}</text>
+    <view class="pip-badge" :class="mood" @click="onPoke" @longpress="onLongPress">
+      <view class="pip-wing"></view>
+      <view class="pip-eye"></view>
+      <view class="pip-state-dot" :class="mood"></view>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { hubStore } from '../stores/hub'
+import { hubStore, setPetSkin } from '../stores/hub'
 import { triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
 
-const props = defineProps({
-  hiddenOverlay: { type: Boolean, default: false }
+defineProps({
+  hiddenOverlay: { type: Boolean, default: false },
 })
 
+const SKINS = ['real', 'cyber', 'ink', 'pixel', 'spirit', 'mecha']
 const tapCount = ref(0)
+const petEnabled = computed(() => hubStore.localPetEnabled)
 const mood = computed(() => hubStore.petMood)
 const bubbleText = computed(() => {
   if (hubStore.petBubble !== '') return hubStore.petBubble
-  if (mood.value === 'waiting') return '有审批等你决定，点我查看'
-  if (mood.value === 'alert') return '有协作异常，点我核查'
+  if (mood.value === 'waiting') return '有待批事项，点击前往指挥台'
+  if (mood.value === 'alert') return '有协作阻塞，点击查看'
   return ''
-})
-
-const moodTag = computed(() => {
-  if (mood.value === 'working') return '⚡'
-  if (mood.value === 'waiting') return '!'
-  if (mood.value === 'alert') return '⚠'
-  if (mood.value === 'sleep') return 'zZ'
-  return '鹊'
 })
 
 function onPoke() {
@@ -46,7 +38,7 @@ function onPoke() {
     uni.switchTab({ url: '/pages/cockpit/index' })
     return
   }
-  hubStore.petBubble = tapCount.value >= 3 ? '哈哈别挠痒痒啦~' : '啾！一切尽在掌握'
+  hubStore.petBubble = tapCount.value >= 3 ? '状态稳定，随时待命' : '运行正常'
   if (tapCount.value >= 3) tapCount.value = 0
 }
 
@@ -60,11 +52,18 @@ function onBubbleTap() {
 
 function onLongPress() {
   uni.showActionSheet({
-    itemList: ['切换皮肤', '进入小鹊工坊', '清空气泡'],
+    itemList: ['切换皮肤', '进入小鹊工坊', '收起提示'],
     success: (res) => {
-      if (res.tapIndex === 1) uni.switchTab({ url: '/pages/profile/index' })
-      if (res.tapIndex === 2) hubStore.petBubble = ''
-    }
+      if (res.tapIndex === 0) {
+        const nextIdx = (SKINS.indexOf(hubStore.petSkin) + 1) % SKINS.length
+        setPetSkin(SKINS[nextIdx])
+        uni.showToast({ title: `已切换外观`, icon: 'none' })
+      } else if (res.tapIndex === 1) {
+        uni.switchTab({ url: '/pages/profile/index' })
+      } else if (res.tapIndex === 2) {
+        hubStore.petBubble = ''
+      }
+    },
   })
 }
 </script>
@@ -72,42 +71,68 @@ function onLongPress() {
 <style lang="scss" scoped>
 .pip-perch {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding-left: 14px;
-  margin-bottom: 2px;
+  flex-direction: row;
+  align-items: center;
+  padding: 2px 14px 4px;
 }
-.pip-bubble {
-  background-color: #24262d;
-  border: 1px solid rgba(94, 162, 255, 0.35);
-  border-radius: 12px;
-  padding: 4px 10px;
-  margin-bottom: 4px;
-}
-.pip-bubble-txt {
-  color: #eef1f7;
-  font-size: 11px;
-}
-.pip-body {
-  width: 34px;
-  height: 30px;
-  border-radius: 14px 14px 10px 10px;
-  background-color: #2b3245;
-  border: 1.5px solid #5ea2ff;
+.pip-badge {
+  width: 32px;
+  height: 26px;
+  border-radius: 13px 13px 10px 4px;
+  background-color: #16212c;
+  border: 1.5px solid #2bc4d8;
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  margin-right: 8px;
 }
-.pip-body.waiting {
+.pip-badge.waiting {
   border-color: #f59e0b;
 }
-.pip-body.alert {
-  border-color: #ef4444;
+.pip-badge.alert {
+  border-color: #f43f5e;
 }
-.pip-tag {
-  color: #eef1f7;
+.pip-wing {
+  width: 14px;
+  height: 8px;
+  border-radius: 8px 2px 8px 2px;
+  background-color: #f3efe6;
+}
+.pip-eye {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 2px;
+  background-color: #f59e0b;
+}
+.pip-state-dot {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background-color: #2dd4a0;
+  border: 1.5px solid #0d0f12;
+}
+.pip-state-dot.waiting {
+  background-color: #f59e0b;
+}
+.pip-state-dot.alert {
+  background-color: #f43f5e;
+}
+.pip-bubble {
+  order: 2;
+  background-color: #1b1f27;
+  border: 1px solid rgba(43, 196, 216, 0.28);
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+.pip-bubble-txt {
+  color: #e4e9f2;
   font-size: 11px;
-  font-weight: 700;
 }
 </style>
