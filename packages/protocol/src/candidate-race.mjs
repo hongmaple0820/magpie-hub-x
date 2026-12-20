@@ -88,7 +88,15 @@ export function classifyCandidate(rawUrl) {
  * Loopback addresses are separated into `lastResort` unless `allowLoopback` is set,
  * avoiding slow wasted dials on physical phones while keeping simulator fallback intact.
  */
-export function orderCandidates(urls, { platform = "app", allowLoopback = false } = {}) {
+export function orderCandidates(
+  urls,
+  {
+    platform = "app",
+    allowLoopback = false,
+    mpEnvVersion = "release",
+    allowWeixinLocalDevFallback = false,
+  } = {},
+) {
   const seen = new Set();
   const classified = [];
   for (const raw of Array.isArray(urls) ? urls : []) {
@@ -101,7 +109,16 @@ export function orderCandidates(urls, { platform = "app", allowLoopback = false 
   let filtered = classified;
   if (platform === "mp-weixin") {
     const eligible = classified.filter((c) => c.weixinEligible);
-    filtered = eligible.length > 0 ? eligible : classified.filter((c) => c.secure);
+    if (eligible.length > 0) {
+      filtered = eligible;
+    } else if (mpEnvVersion === "develop" && allowWeixinLocalDevFallback === true) {
+      filtered = classified.filter((c) => {
+        const low = c.url.toLowerCase();
+        return low.startsWith("ws://") || low.startsWith("wss://");
+      });
+    } else {
+      filtered = classified.filter((c) => c.weixinEligible);
+    }
   }
 
   const primary = [];
