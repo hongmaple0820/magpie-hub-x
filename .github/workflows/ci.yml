@@ -1,0 +1,120 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-and-contract:
+    name: Core Tests & Mobile Contract (${{ matrix.os }})
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      MAGPIE_PLUGIN_PACK_DIR: ${{ github.workspace }}/magpie-plugin-pack
+      MAGPIE_HUD_LIB_DIR: ${{ github.workspace }}/magpie-plugin-pack/plugins/magpie-hud/lib
+    steps:
+      - name: Checkout magpie-hub-x
+        uses: actions/checkout@v4
+        with:
+          path: magpie-hub-x
+
+      - name: Checkout sibling magpie-plugin-pack (magpie-hud runtime)
+        uses: actions/checkout@v4
+        with:
+          repository: hongmaple0820/magpie-plugin-pack
+          path: magpie-plugin-pack
+          token: ${{ secrets.MAGPIE_PLUGIN_PACK_TOKEN || github.token }}
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: magpie-plugin-pack/package-lock.json
+
+      - name: Install magpie-plugin-pack runtime dependencies
+        working-directory: magpie-plugin-pack
+        run: npm ci --ignore-scripts
+
+      - name: Run protocol, relay-server & magpie-hubd tests
+        working-directory: magpie-hub-x
+        run: npm test
+
+      - name: Verify uni-app x plugins & RPC contract
+        working-directory: magpie-hub-x
+        run: npm run check:mobile
+
+  mobile-and-e2e:
+    name: Mobile H5 Build & Three-Ends E2E (${{ matrix.os }})
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      MAGPIE_PLUGIN_PACK_DIR: ${{ github.workspace }}/magpie-plugin-pack
+      MAGPIE_HUD_LIB_DIR: ${{ github.workspace }}/magpie-plugin-pack/plugins/magpie-hud/lib
+    steps:
+      - name: Checkout magpie-hub-x
+        uses: actions/checkout@v4
+        with:
+          path: magpie-hub-x
+
+      - name: Checkout sibling magpie-plugin-pack (magpie-hud PC webapp + lib)
+        uses: actions/checkout@v4
+        with:
+          repository: hongmaple0820/magpie-plugin-pack
+          path: magpie-plugin-pack
+          token: ${{ secrets.MAGPIE_PLUGIN_PACK_TOKEN || github.token }}
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            magpie-plugin-pack/package-lock.json
+            magpie-hub-x/apps/mobile-uniappx/package-lock.json
+
+      - name: Install magpie-plugin-pack runtime dependencies
+        working-directory: magpie-plugin-pack
+        run: npm ci --ignore-scripts
+
+      - name: Install mobile-uniappx dependencies
+        working-directory: magpie-hub-x/apps/mobile-uniappx
+        run: npm ci
+
+      - name: Mobile TypeScript typecheck
+        working-directory: magpie-hub-x
+        run: npm run mobile:typecheck
+
+      - name: Build Mobile H5 bundle
+        working-directory: magpie-hub-x
+        run: npm run mobile:build:h5
+
+      - name: Run three-ends headless browser E2E (hubd + PC webapp + H5)
+        working-directory: magpie-hub-x
+        run: npm run e2e:three-ends
+
+      - name: Upload H5 build artifact
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-h5-dist
+          path: magpie-hub-x/apps/mobile-uniappx/dist/build/h5
+          retention-days: 7
+          if-no-files-found: error
