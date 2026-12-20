@@ -13,9 +13,9 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { computed, ref } from 'vue'
-import { hubStore } from '../stores/hub.uts'
+import { hubStore } from '../stores/hub'
 import { triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
 
 const props = defineProps({

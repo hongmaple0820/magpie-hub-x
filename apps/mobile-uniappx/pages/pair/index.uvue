@@ -26,15 +26,15 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { ref } from 'vue'
-import { parsePairingUri } from '../../utils/protocol.uts'
-import { pairAndAddHost } from '../../stores/hub.uts'
+import { parsePairingUri } from '../../utils/hub-protocol'
+import { pairAndAddHost } from '../../stores/hub'
 import {
   getWeixinLocalDevFallback,
   isWeixinDevelopEnv,
   setWeixinLocalDevFallback,
-} from '../../utils/transport.uts'
+} from '../../utils/transport'
 
 const manualUri = ref('')
 const isMpDevelop = ref(isWeixinDevelopEnv())

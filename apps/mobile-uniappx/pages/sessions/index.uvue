@@ -95,12 +95,13 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { computed, ref } from 'vue'
-import { hubStore, loadSessionTree, refreshActiveHost } from '../../stores/hub.uts'
-import { agentBrand, AgentBrandMeta, resolveSessionStatus, sourceKindText } from '../../utils/agents.uts'
-import { capsuleRightPx, safeTopPx } from '../../utils/layout.uts'
-import { connections } from '../../utils/transport.uts'
+import { hubStore, loadSessionTree, refreshActiveHost } from '../../stores/hub'
+import { agentBrand, resolveSessionStatus, sourceKindText } from '../../utils/agents'
+import type { AgentBrandMeta } from '../../utils/agents'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout'
+import { connections } from '../../utils/transport'
 
 const subTab = ref('list')
 const showCreate = ref(false)
@@ -156,7 +157,7 @@ function startNewSession() {
     client: newEngine.value,
     folder: newFolder.value.trim(),
     text: newPrompt.value.trim() || 'Inspect project status',
-  } as UTSJSONObject, (ok, _res, err) => {
+  }, (ok, _res, err) => {
     uni.showToast({ title: ok ? '已新建会话' : err, icon: 'none' })
     if (ok) {
       showCreate.value = false
@@ -175,7 +176,7 @@ function quickSend(sessionId: string) {
       const content = (m.content ?? '').trim()
       if (!m.confirm || content === '') return
       const conn = connections.get(hubStore.activeHostId)
-      conn?.rpc('sessions.send', { to: sessionId, text: content } as UTSJSONObject, (ok, _r, err) => {
+      conn?.rpc('sessions.send', { to: sessionId, text: content }, (ok, _r, err) => {
         uni.showToast({ title: ok ? '已送达会话' : err, icon: 'none' })
       })
     },
@@ -185,7 +186,7 @@ function quickSend(sessionId: string) {
 function forkSess(id: string) {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null) return
-  conn.rpc('sessions.fork', { parentSessionId: id, forkPointSeq: 1 } as UTSJSONObject, (ok, _res, err) => {
+  conn.rpc('sessions.fork', { parentSessionId: id, forkPointSeq: 1 }, (ok, _res, err) => {
     uni.showToast({ title: ok ? '已创建分叉分支' : err, icon: 'none' })
     if (ok) loadSessionTree()
   })
@@ -198,7 +199,7 @@ function deleteSess(id: string) {
     success: (m) => {
       if (!m.confirm) return
       const conn = connections.get(hubStore.activeHostId)
-      conn?.rpc('sessions.delete', { sessionId: id } as UTSJSONObject, (ok, _r, err) => {
+      conn?.rpc('sessions.delete', { sessionId: id }, (ok, _r, err) => {
         uni.showToast({ title: ok ? '已删除记录' : err, icon: 'none' })
         if (ok) refreshActiveHost()
       })

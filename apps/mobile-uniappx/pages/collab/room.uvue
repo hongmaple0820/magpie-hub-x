@@ -66,12 +66,13 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
-import { cancelActiveStream, hubStore, loadGroupMessages } from '../../stores/hub.uts'
-import { capsuleRightPx, safeTopPx } from '../../utils/layout.uts'
-import { connections, HostConnection } from '../../utils/transport.uts'
+import { cancelActiveStream, hubStore, loadGroupMessages } from '../../stores/hub'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout'
+import { getNum, getStr } from '../../utils/hub-protocol'
+import { connections, HostConnection } from '../../utils/transport'
 import PipPet from '../../components/PipPet.uvue'
 
 const draft = ref('')
@@ -142,7 +143,7 @@ function runSlash(cmd: string) {
       root: currentGroup.value.workspacePath,
       sessionId: currentGroup.value.id,
       seq: Date.now(),
-    } as UTSJSONObject, (ok, _r, err) => {
+    }, (ok, _r, err) => {
       uni.showToast({ title: ok ? '已保存隐藏检查点' : err, icon: 'none' })
     })
   }
@@ -200,7 +201,7 @@ function uploadB64InChunks(conn: HostConnection, root: string, filename: string,
       offset: byteOffset,
       dataBase64: slice,
       done: isDone,
-    } as UTSJSONObject, (ok, res, err) => {
+    }, (ok, res, err) => {
       if (!ok) {
         uploading.value = false
         uni.showToast({ title: err || '上传失败', icon: 'none' })
@@ -208,12 +209,12 @@ function uploadB64InChunks(conn: HostConnection, root: string, filename: string,
       }
       if (isDone) {
         uploading.value = false
-        const relPath = res?.getString('path') ?? `.magpie-uploads/${filename}`
+        const relPath = getStr(res, 'path') ?? `.magpie-uploads/${filename}`
         draft.value = `${draft.value} [附件: ${relPath}]`.trimStart()
         uni.showToast({ title: `已上传 ${relPath}`, icon: 'none' })
       } else {
         pos += chunkChars
-        byteOffset = res?.getNumber('nextOffset') ?? byteOffset
+        byteOffset = getNum(res, 'nextOffset') ?? byteOffset
         sendNext()
       }
     })
@@ -245,7 +246,7 @@ function sendMessage() {
     mode: 'invite',
     dispatch: true,
     text
-  } as UTSJSONObject, (ok, _res, err) => {
+  }, (ok, _res, err) => {
     if (ok) {
       draft.value = ''
       loadGroupMessages(currentGroup.value!.id)

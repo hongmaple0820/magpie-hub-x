@@ -20,12 +20,13 @@
   },
   "include": [
     "env.d.ts",
-    "main.uts",
+    "main.ts",
     "App.uvue",
     "pages/**/*.uvue",
     "components/**/*.uvue",
-    "stores/**/*.uts",
-    "utils/**/*.uts",
+    "stores/**/*.ts",
+    "utils/**/*.ts",
+    "utils/protocol.uts",
     "uni_modules/*/utssdk/interface.uts",
     "uni_modules/*/utssdk/mp-weixin/index.uts",
     "uni_modules/*/utssdk/web/index.uts"

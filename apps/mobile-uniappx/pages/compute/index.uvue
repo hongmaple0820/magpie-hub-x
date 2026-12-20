@@ -172,15 +172,15 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { computed, ref } from 'vue'
-import { safeTopPx } from '../../utils/layout.uts'
+import { safeTopPx } from '../../utils/layout'
 import {
   hubStore,
   loadComputeUsage,
   refreshComputeIntel,
   refreshComputeQuotas,
-} from '../../stores/hub.uts'
+} from '../../stores/hub'
 
 const tab = ref('quotas')
 const quotas = computed(() => hubStore.quotas)

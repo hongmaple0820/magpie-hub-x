@@ -25,9 +25,21 @@ const REQUIRED_CLI_FILES = [
   "project.config.json",
   "manifest.json",
   "pages.json",
-  "utils/layout.uts",
-  "utils/agents.uts",
+  "main.ts",
+  "stores/hub.ts",
+  "utils/hub-protocol.ts",
+  "utils/protocol.uts",
+  "utils/transport.ts",
+  "utils/layout.ts",
+  "utils/agents.ts",
   "static/logo.png",
+];
+const FORBIDDEN_LEGACY_UTS_FILES = [
+  "main.uts",
+  "stores/hub.uts",
+  "utils/agents.uts",
+  "utils/layout.uts",
+  "utils/transport.uts",
 ];
 const TABBAR_ICONS = [
   "cockpit",
@@ -53,10 +65,29 @@ function walkFiles(dir, exts) {
 
 const errors = [];
 
-// 0. Check uni-app x CLI engineering files & TabBar PNG assets
+// 0. Check uni-app x Vapor + Style Isolation 2.0 engineering files & TabBar PNG assets
 for (const rel of REQUIRED_CLI_FILES) {
   if (!existsSync(join(MOBILE_DIR, rel))) {
     errors.push(`Missing uni-app x project file: apps/mobile-uniappx/${rel}`);
+  }
+}
+for (const rel of FORBIDDEN_LEGACY_UTS_FILES) {
+  if (existsSync(join(MOBILE_DIR, rel))) {
+    errors.push(`Stale legacy business UTS file should be removed after Vapor TS migration: apps/mobile-uniappx/${rel}`);
+  }
+}
+const manifestPath = join(MOBILE_DIR, "manifest.json");
+if (existsSync(manifestPath)) {
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const ux = manifest?.["uni-app-x"];
+  if (ux?.vapor !== true) {
+    errors.push(`manifest.json missing uni-app-x.vapor: true`);
+  }
+  if (ux?.["vapor-default-script-lang"] !== "ts") {
+    errors.push(`manifest.json missing uni-app-x.vapor-default-script-lang: "ts"`);
+  }
+  if (String(ux?.styleIsolationVersion ?? "") !== "2") {
+    errors.push(`manifest.json missing uni-app-x.styleIsolationVersion: "2"`);
   }
 }
 for (const icon of TABBAR_ICONS) {
@@ -129,13 +160,17 @@ for (const m of hubServerSrc.matchAll(/case\s+"([a-z0-9_.]+)"\s*:/g)) {
   serverRpcMethods.add(m[1]);
 }
 
-const appFiles = walkFiles(MOBILE_DIR, [".uvue", ".uts"]);
+const appFiles = walkFiles(MOBILE_DIR, [".uvue", ".ts", ".uts"]);
 const mobileRpcCalls = new Set();
 for (const file of appFiles) {
   const rel = relative(MOBILE_DIR, file).replace(/\\/g, "/");
+  if (rel === "vite.config.ts" || rel === "env.d.ts") continue;
   const src = readFileSync(file, "utf8");
   if (!rel.startsWith("uni_modules/") && /utssdk\/interface\.uts/.test(src)) {
     errors.push(`Direct utssdk/interface.uts import in ${rel} (must import @/uni_modules/<plugin>)`);
+  }
+  if (!rel.startsWith("uni_modules/") && rel.endsWith(".uvue") && /<script\b[^>]*\blang=["']uts["']/.test(src)) {
+    errors.push(`Legacy lang="uts" in Vapor business SFC ${rel} (must use lang="ts")`);
   }
   if (/^uni_modules\/[^/]+\/utssdk\/[^/]+\/index\.uts$/.test(rel) && /['"]\.\.\/\.\.\/\.\.\/utils\/protocol\.uts['"]/.test(src)) {
     errors.push(`Broken 3-level protocol import in ${rel} (must use ../../../../utils/protocol.uts)`);
@@ -144,7 +179,7 @@ for (const file of appFiles) {
     errors.push(`Missing onLoad import from '@dcloudio/uni-app' in ${rel}`);
   }
   if (rel.startsWith("pages/") && /padding-top:\s*44px/.test(src)) {
-    errors.push(`Hardcoded padding-top: 44px in ${rel} (must use safeTopPx from utils/layout.uts)`);
+    errors.push(`Hardcoded padding-top: 44px in ${rel} (must use safeTopPx from utils/layout.ts)`);
   }
   for (const m of src.matchAll(/\.rpc\(\s*['"]([a-z0-9_.]+)['"]/g)) {
     mobileRpcCalls.add(m[1]);
@@ -169,11 +204,11 @@ if (!existsSync(velaProto)) {
 
 // 6. Verify MP-WEIXIN local dev fallback is strictly gated by develop envVersion + explicit opt-in,
 //    and dist/build/mp-weixin/project.config.json uses miniprogramRoot "./" when present
-const transportPath = join(MOBILE_DIR, "utils", "transport.uts");
+const transportPath = join(MOBILE_DIR, "utils", "transport.ts");
 if (existsSync(transportPath)) {
   const tSrc = readFileSync(transportPath, "utf8");
   if (!/envVersion\s*===\s*['"]develop['"]/.test(tSrc) || !tSrc.includes("getWeixinLocalDevFallback")) {
-    errors.push("MP-WEIXIN local dev fallback in utils/transport.uts must be gated by envVersion==='develop' and explicit opt-in");
+    errors.push("MP-WEIXIN local dev fallback in utils/transport.ts must be gated by envVersion==='develop' and explicit opt-in");
   }
 }
 const distMpCfgPath = join(MOBILE_DIR, "dist", "build", "mp-weixin", "project.config.json");

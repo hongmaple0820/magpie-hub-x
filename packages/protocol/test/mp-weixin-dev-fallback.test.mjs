@@ -7,11 +7,11 @@ import { fileURLToPath } from "node:url";
 import { orderCandidates } from "../src/index.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const TRANSPORT_UTS_PATH = join(HERE, "..", "..", "..", "apps", "mobile-uniappx", "utils", "transport.uts");
+const TRANSPORT_TS_PATH = join(HERE, "..", "..", "..", "apps", "mobile-uniappx", "utils", "transport.ts");
 const DEFAULT_WEIXIN_RELAY = "wss://relay.scale-os.hongmaple.top/v1/link";
 
 /**
- * Preprocess uni-app conditional directives (#ifdef / #ifndef MP-WEIXIN) in transport.uts
+ * Preprocess uni-app conditional directives (#ifdef / #ifndef MP-WEIXIN) in transport.ts
  * so tests execute the exact mobile routing implementation under both MP-WEIXIN and App/H5 builds.
  */
 function preprocessConditional(src, isMpWeixin) {
@@ -41,9 +41,18 @@ function preprocessConditional(src, isMpWeixin) {
 }
 
 async function loadTransportModule({ isMpWeixin = true, wxEnvVersion = "release", wxThrows = false, initialStorage = {} } = {}) {
-  const raw = readFileSync(TRANSPORT_UTS_PATH, "utf8");
+  const raw = readFileSync(TRANSPORT_TS_PATH, "utf8");
   const preprocessed = preprocessConditional(raw, isMpWeixin)
-    .replace(/import\s+type\s+\{[\s\S]*?\}\s+from\s+['"]\.\/protocol\.uts['"]\s*/g, "")
+    .replace(
+      /import\s+\{[\s\S]*?\}\s+from\s+['"]\.\/(?:hub-)?protocol['"]\s*/g,
+      [
+        "const getBool = (o, k) => (o && typeof o[k] === 'boolean' ? o[k] : null);",
+        "const getNum = (o, k) => (o && typeof o[k] === 'number' ? o[k] : null);",
+        "const getObj = (o, k) => (o && o[k] && typeof o[k] === 'object' ? o[k] : null);",
+        "const getStr = (o, k) => (o && typeof o[k] === 'string' ? o[k] : null);",
+      ].join("\n") + "\n",
+    )
+    .replace(/import\s+type\s+\{[\s\S]*?\}\s+from\s+['"]\.\/(?:hub-)?protocol(?:\.uts)?['"]\s*/g, "")
     .replace(
       /import\s+\{[\s\S]*?\}\s+from\s+['"]@\/uni_modules\/magpie-crypto-uts['"]\s*/g,
       [
@@ -52,7 +61,7 @@ async function loadTransportModule({ isMpWeixin = true, wxEnvVersion = "release"
         "const ensureClientIdentity = () => ({ deviceId: 'dev', staticPubB64: 'sp', ephPubB64: 'ep' });",
         "const openFrame = () => null;",
         "const sealFrame = (_s, p) => p;",
-      ].join("\n"),
+      ].join("\n") + "\n",
     );
 
   const jsCode = stripTypeScriptTypes(preprocessed, { mode: "strip" });

@@ -22,7 +22,7 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 defineProps({
   hostName: { type: String, default: '未连接' },
   sessionsCount: { type: Number, default: 0 },

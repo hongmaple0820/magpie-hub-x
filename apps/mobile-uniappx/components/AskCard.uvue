@@ -21,12 +21,12 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { PropType } from 'vue'
-import type { InboxItem } from '../utils/protocol.uts'
-import { agentBrand } from '../utils/agents.uts'
-import { answerInboxAsk } from '../stores/hub.uts'
+import type { InboxItem } from '../utils/hub-protocol'
+import { agentBrand } from '../utils/agents'
+import { answerInboxAsk } from '../stores/hub'
 import { requestBiometricConfirm } from '@/uni_modules/magpie-crypto-uts'
 import { triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
 

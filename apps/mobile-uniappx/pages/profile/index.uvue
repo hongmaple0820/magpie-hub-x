@@ -76,9 +76,9 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { capsuleRightPx, safeTopPx } from '../../utils/layout.uts'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout'
 import {
   addHubNote,
   addHubTodo,
@@ -89,7 +89,7 @@ import {
   refreshActiveHost,
   sendPetMessage,
   toggleHubTodo,
-} from '../../stores/hub.uts'
+} from '../../stores/hub'
 import { startFloatingPet, stopFloatingPet, triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
 
 const hosts = computed(() => hubStore.hosts)

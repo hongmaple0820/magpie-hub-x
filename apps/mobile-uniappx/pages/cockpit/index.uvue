@@ -74,11 +74,11 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { computed } from 'vue'
-import { hubStore } from '../../stores/hub.uts'
-import { agentBrand } from '../../utils/agents.uts'
-import { capsuleRightPx, safeTopPx } from '../../utils/layout.uts'
+import { hubStore } from '../../stores/hub'
+import { agentBrand } from '../../utils/agents'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout'
 import MiniIsland from '../../components/MiniIsland.uvue'
 import AskCard from '../../components/AskCard.uvue'
 import ThermalReceipt from '../../components/ThermalReceipt.uvue'

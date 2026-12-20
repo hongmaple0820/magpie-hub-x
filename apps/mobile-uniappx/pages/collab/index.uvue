@@ -63,12 +63,12 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { computed, ref } from 'vue'
-import { hubStore, refreshActiveHost } from '../../stores/hub.uts'
-import { agentBrand } from '../../utils/agents.uts'
-import { capsuleRightPx, safeTopPx } from '../../utils/layout.uts'
-import { connections } from '../../utils/transport.uts'
+import { hubStore, refreshActiveHost } from '../../stores/hub'
+import { agentBrand } from '../../utils/agents'
+import { capsuleRightPx, safeTopPx } from '../../utils/layout'
+import { connections } from '../../utils/transport'
 
 const groups = computed(() => hubStore.groups)
 const bots = computed(() => hubStore.bots)
@@ -98,7 +98,7 @@ function submitBot() {
     name: botName.value.trim(),
     engine: botEngine.value,
     defaultWorkspace: botWs.value.trim(),
-  } as UTSJSONObject, (ok, _r, err) => {
+  }, (ok, _r, err) => {
     if (ok) {
       botName.value = ''
       showBotForm.value = false
@@ -117,7 +117,7 @@ function submitGroup() {
     workspacePath: grpWs.value.trim(),
     isolationMode: grpIso.value,
     memberBotIds: pickedBotIds.value,
-  } as UTSJSONObject, (ok, _r, err) => {
+  }, (ok, _r, err) => {
     if (ok) {
       grpName.value = ''
       grpWs.value = ''
@@ -133,7 +133,7 @@ function submitGroup() {
 function resumeGroup(groupId: string) {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null) return
-  conn.rpc('groups.resume', { groupId } as UTSJSONObject, (ok, _r, err) => {
+  conn.rpc('groups.resume', { groupId }, (ok, _r, err) => {
     if (ok) {
       uni.showToast({ title: '已解除停滞保护', icon: 'none' })
       refreshActiveHost()

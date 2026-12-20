@@ -37,12 +37,13 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { speakText, startVoiceCapture, stopVoiceCapture } from '@/uni_modules/magpie-voice-uts'
-import { hubStore } from '../../stores/hub.uts'
-import { safeTopPx } from '../../utils/layout.uts'
-import { connections } from '../../utils/transport.uts'
+import { hubStore } from '../../stores/hub'
+import { safeTopPx } from '../../utils/layout'
+import { getBool, getNum, getObj, getStr } from '../../utils/hub-protocol'
+import { connections } from '../../utils/transport'
 
 const listening = ref(false)
 const voiceMode = ref('l2-cascaded')
@@ -63,10 +64,10 @@ onMounted(() => {
   conn?.rpc('voice.session.start', {
     mode: voiceMode.value,
     groupId: hubStore.activeGroupId !== '' ? hubStore.activeGroupId : null,
-  } as UTSJSONObject, (ok, res) => {
+  }, (ok, res) => {
     if (ok && res != null) {
-      hubStore.voiceSessionId = res.getString('voiceSessionId') ?? ''
-      hubStore.voiceEpoch = res.getNumber('epoch') ?? 1
+      hubStore.voiceSessionId = getStr(res, 'voiceSessionId') ?? ''
+      hubStore.voiceEpoch = getNum(res, 'epoch') ?? 1
     }
   })
 })
@@ -75,7 +76,7 @@ onUnmounted(() => {
   stopVoiceCapture()
   const conn = connections.get(hubStore.activeHostId)
   if (conn != null && hubStore.voiceSessionId !== '') {
-    conn.rpc('voice.session.stop', { voiceSessionId: hubStore.voiceSessionId } as UTSJSONObject, () => {})
+    conn.rpc('voice.session.stop', { voiceSessionId: hubStore.voiceSessionId }, () => {})
   }
 })
 
@@ -83,12 +84,12 @@ function switchMode(m: string) {
   voiceMode.value = m
   if (m === 'realtime') {
     const conn = connections.get(hubStore.activeHostId)
-    conn?.rpc('voice.session.token', { provider: 'openai' } as UTSJSONObject, (ok, res) => {
-      if (ok && res != null && res.getBoolean('ok') === true) {
-        statusText.value = `Realtime 短效 Token 已签发 (${res.getString('model') ?? ''})`
+    conn?.rpc('voice.session.token', { provider: 'openai' }, (ok, res) => {
+      if (ok && res != null && getBool(res, 'ok') === true) {
+        statusText.value = `Realtime 短效 Token 已签发 (${getStr(res, 'model') ?? ''})`
       } else {
         voiceMode.value = 'l2-cascaded'
-        const msg = res?.getString('error') ?? '未配置 Realtime 密钥，已自动降级 L2 级联语音'
+        const msg = getStr(res, 'error') ?? '未配置 Realtime 密钥，已自动降级 L2 级联语音'
         statusText.value = msg
         uni.showToast({ title: msg, icon: 'none' })
       }
@@ -108,23 +109,23 @@ function sendUtterance(raw: string) {
     transcript: text,
     t0AudioEnd: Date.now(),
     target: targetMode.value,
-  } as UTSJSONObject, (ok, res, err) => {
+  }, (ok, res, err) => {
     if (!ok || res == null) {
       statusText.value = err || '语音执行失败'
       return
     }
-    const track = res.getString('track') ?? ''
-    const spoken = res.getString('spoken') ?? ''
+    const track = getStr(res, 'track') ?? ''
+    const spoken = getStr(res, 'spoken') ?? ''
     if (spoken !== '') {
       hubStore.voiceLastSpoken = spoken
       speakText(spoken)
     }
-    const tele = res.getJSON('telemetry')
+    const tele = getObj(res, 'telemetry')
     if (tele != null) {
       hubStore.voiceTelemetry = {
         track,
-        l0Ms: tele.getNumber('l0Ms') ?? null,
-        totalMs: tele.getNumber('totalMs') ?? null,
+        l0Ms: getNum(tele, 'l0Ms') ?? null,
+        totalMs: getNum(tele, 'totalMs') ?? null,
       }
     }
     statusText.value = `已路由至 ${track}`
@@ -151,9 +152,9 @@ function onBargeIn() {
   listening.value = false
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || hubStore.voiceSessionId === '') return
-  conn.rpc('voice.barge_in', { voiceSessionId: hubStore.voiceSessionId } as UTSJSONObject, (ok, res) => {
+  conn.rpc('voice.barge_in', { voiceSessionId: hubStore.voiceSessionId }, (ok, res) => {
     if (ok && res != null) {
-      hubStore.voiceEpoch = res.getNumber('epoch') ?? (hubStore.voiceEpoch + 1)
+      hubStore.voiceEpoch = getNum(res, 'epoch') ?? (hubStore.voiceEpoch + 1)
       statusText.value = `已打断播报并清理流 (Epoch #${hubStore.voiceEpoch})`
     }
   })

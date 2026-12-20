@@ -1,5 +1,5 @@
 // 统一 Agent 平台高辨识度色板、短标与 6 态会话/运行状态解析（与桌面端 magpie-hud 100% 视觉同源）
-import { SessionItem } from './protocol.uts'
+import type { SessionItem } from './hub-protocol'
 
 export type AgentBrandMeta = {
   id: string

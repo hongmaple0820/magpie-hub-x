@@ -69,11 +69,12 @@
   </view>
 </template>
 
-<script setup lang="uts">
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { hubStore } from '../../stores/hub.uts'
-import { connections } from '../../utils/transport.uts'
-import { CheckpointItem, DiffLine, WorkspaceEntry, WorktreeItem } from '../../utils/protocol.uts'
+import { hubStore } from '../../stores/hub'
+import { connections } from '../../utils/transport'
+import { getArr, getBool, getStr } from '../../utils/hub-protocol'
+import type { CheckpointItem, DiffLine, JsonObject, WorkspaceEntry, WorktreeItem } from '../../utils/hub-protocol'
 
 const tab = ref('files')
 const entries = ref<WorkspaceEntry[]>([])
@@ -107,9 +108,9 @@ function switchTab(t: string) {
 function loadTree() {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null) return
-  conn.rpc('workspaces.tree', { root: currentRoot.value, relDir: '.', depth: 2 } as UTSJSONObject, (ok, res) => {
+  conn.rpc('workspaces.tree', { root: currentRoot.value, relDir: '.', depth: 2 }, (ok, res) => {
     if (ok && res != null) {
-      entries.value = (res.getArray<WorkspaceEntry>('items') ?? [])
+      entries.value = (getArr<WorkspaceEntry>(res, 'items') ?? [])
     }
   })
 }
@@ -118,11 +119,11 @@ function openFile(ent: WorkspaceEntry) {
   if (ent.type !== 'file') return
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null) return
-  conn.rpc('workspaces.file', { root: currentRoot.value, relPath: ent.path } as UTSJSONObject, (ok, res, err) => {
+  conn.rpc('workspaces.file', { root: currentRoot.value, relPath: ent.path }, (ok, res, err) => {
     if (ok && res != null) {
-      previewPath.value = res.getString('path') ?? ent.path
-      previewContent.value = res.getString('content') ?? ''
-      previewTruncated.value = res.getBoolean('truncated') ?? false
+      previewPath.value = getStr(res, 'path') ?? ent.path
+      previewContent.value = getStr(res, 'content') ?? ''
+      previewTruncated.value = getBool(res, 'truncated') ?? false
     } else {
       uni.showToast({ title: err || '读取失败', icon: 'none' })
     }
@@ -132,10 +133,10 @@ function openFile(ent: WorkspaceEntry) {
 function loadDiff() {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null) return
-  conn.rpc('workspaces.diff', { root: currentRoot.value } as UTSJSONObject, (ok, res, err) => {
+  conn.rpc('workspaces.diff', { root: currentRoot.value }, (ok, res, err) => {
     if (ok && res != null) {
-      const raw = res.getString('diff') ?? ''
-      untracked.value = (res.getArray<string>('untracked') ?? [])
+      const raw = getStr(res, 'diff') ?? ''
+      untracked.value = (getArr<string>(res, 'untracked') ?? [])
       diffLines.value = raw.split('\n').filter((x) => x !== '').slice(0, 300).map((line): DiffLine => {
         const kind = line.startsWith('+') ? 'add' : (line.startsWith('-') ? 'del' : (line.startsWith('@@') ? 'hunk' : 'ctx'))
         return { kind, text: line }
@@ -149,13 +150,13 @@ function loadDiff() {
 function loadWorktrees() {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null) return
-  conn.rpc('workspaces.worktrees', { root: currentRoot.value } as UTSJSONObject, (ok, res) => {
+  conn.rpc('workspaces.worktrees', { root: currentRoot.value }, (ok, res) => {
     if (ok && res != null) {
-      const raw = res.getArray<UTSJSONObject>('worktrees') ?? []
+      const raw = getArr<JsonObject>(res, 'worktrees') ?? []
       worktrees.value = raw.map((w): WorktreeItem => ({
-        path: w.getString('worktree') ?? '',
-        branch: w.getString('branch') ?? '',
-        head: w.getString('HEAD') ?? '',
+        path: getStr(w, 'worktree') ?? '',
+        branch: getStr(w, 'branch') ?? '',
+        head: getStr(w, 'HEAD') ?? '',
       }))
     }
   })
@@ -168,7 +169,7 @@ function createWt() {
     root: currentRoot.value,
     branchName: wtBranch.value.trim(),
     targetDir: wtDir.value.trim(),
-  } as UTSJSONObject, (ok, _r, err) => {
+  }, (ok, _r, err) => {
     if (ok) {
       wtBranch.value = ''
       wtDir.value = ''
@@ -182,7 +183,7 @@ function createWt() {
 function removeWt(targetDir: string) {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null) return
-  conn.rpc('workspaces.worktree.remove', { root: currentRoot.value, targetDir } as UTSJSONObject, (ok, _r, err) => {
+  conn.rpc('workspaces.worktree.remove', { root: currentRoot.value, targetDir }, (ok, _r, err) => {
     if (ok) loadWorktrees()
     else uni.showToast({ title: err || '移除失败', icon: 'none' })
   })
@@ -194,9 +195,9 @@ function loadCheckpoints() {
   conn.rpc('workspaces.checkpoint.list', {
     root: currentRoot.value,
     sessionId: hubStore.activeGroupId || 'default',
-  } as UTSJSONObject, (ok, res) => {
+  }, (ok, res) => {
     if (ok && res != null) {
-      checkpoints.value = (res.getArray<CheckpointItem>('checkpoints') ?? [])
+      checkpoints.value = (getArr<CheckpointItem>(res, 'checkpoints') ?? [])
     }
   })
 }
@@ -208,7 +209,7 @@ function createCp() {
     root: currentRoot.value,
     sessionId: hubStore.activeGroupId || 'default',
     seq: Date.now()
-  } as UTSJSONObject, (ok, _res, err) => {
+  }, (ok, _res, err) => {
     uni.showToast({ title: ok ? '已保存零污染隐藏检查点' : err, icon: 'none' })
     if (ok) loadCheckpoints()
   })

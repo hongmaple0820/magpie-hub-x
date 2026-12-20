@@ -1,4 +1,5 @@
-import type { HostNode, PairingOffer } from './protocol.uts'
+import { getBool, getNum, getObj, getStr } from './hub-protocol'
+import type { HostNode, JsonObject, PairingOffer } from './hub-protocol'
 import {
   createEphemeralKey,
   deriveChannelFromHandshake,
@@ -7,9 +8,9 @@ import {
   sealFrame,
 } from '@/uni_modules/magpie-crypto-uts'
 
-export type RpcCallback = (ok: boolean, result: UTSJSONObject | null, errorMsg: string) => void
+export type RpcCallback = (ok: boolean, result: JsonObject | null, errorMsg: string) => void
 
-export type EventListener = (event: string, data: UTSJSONObject) => void
+export type EventListener = (event: string, data: JsonObject) => void
 
 const DEFAULT_WEIXIN_RELAY = 'wss://relay.scale-os.hongmaple.top/v1/link'
 const STORAGE_MP_LOCAL_DEV_KEY = 'magpie_mp_local_dev_fallback_v1'
@@ -96,7 +97,7 @@ export class HostConnection {
 
   /**
    * 微信小程序合规路由：仅走已备案 WSS 中继 / 公网域名隧道；
-   * App 端（Android/iOS/HarmonyOS）自动从 candidates 中并发竞速（LAN > Tailscale > Tunnel > 中继，127.0.0.1 作兜底）。
+   * App 端（Android/iOS/HarmonyOS）与 Web 端自动从 candidates 中并发竞速（LAN > Tailscale > Tunnel > 中继，127.0.0.1 作兜底）。
    */
   selectEndpoints(offer?: PairingOffer): { primary: ClassifiedEndpoint[]; lastResort: ClassifiedEndpoint[] } {
     const rawCands = offer != null ? offer.candidates : this.host.candidates
@@ -247,32 +248,32 @@ export class HostConnection {
         if (settled && this.socket === task && candHandshaked) {
           let payloadStr = raw
           if (cand.isRelay) {
-            const env = JSON.parse(raw) as UTSJSONObject
-            const t = env.getString('type') ?? ''
+            const env = JSON.parse(raw) as JsonObject
+            const t = getStr(env, 'type') ?? ''
             if (t === 'splice.closed') {
               this.connected = false
               this.host.online = false
               return
             }
             if (t !== 'splice.frame') return
-            payloadStr = env.getString('data') ?? ''
+            payloadStr = getStr(env, 'data') ?? ''
           }
           const plain = openFrame(candSessionId, payloadStr)
           if (plain == null) return
-          const msg = JSON.parse(plain) as UTSJSONObject
-          const mType = msg.getString('type') ?? ''
+          const msg = JSON.parse(plain) as JsonObject
+          const mType = getStr(msg, 'type') ?? ''
           if (mType === 'rpc.res') {
-            const id = msg.getNumber('id') ?? 0
+            const id = getNum(msg, 'id') ?? 0
             const cb = this.pending.get(id)
             if (cb != null) {
               this.pending.delete(id)
-              const ok = msg.getBoolean('ok') ?? false
-              cb(ok, msg.getJSON('result'), msg.getString('error') ?? '')
+              const ok = getBool(msg, 'ok') ?? false
+              cb(ok, getObj(msg, 'result'), getStr(msg, 'error') ?? '')
             }
           } else if (mType === 'event' && this.onEvent != null) {
-            const evName = msg.getString('event') ?? ''
-            const evData = msg.getJSON('data') ?? ({} as UTSJSONObject)
-            this.host.lastSeq = msg.getNumber('seq') ?? this.host.lastSeq
+            const evName = getStr(msg, 'event') ?? ''
+            const evData = getObj(msg, 'data') ?? {}
+            this.host.lastSeq = getNum(msg, 'seq') ?? this.host.lastSeq
             this.onEvent(evName, evData)
           }
           return
@@ -280,11 +281,11 @@ export class HostConnection {
 
         if (settled) return
 
-        const ctrl = JSON.parse(raw) as UTSJSONObject
-        const ctrlType = ctrl.getString('type') ?? ''
+        const ctrl = JSON.parse(raw) as JsonObject
+        const ctrlType = getStr(ctrl, 'type') ?? ''
         if (ctrlType === 'client.connected') {
-          candSpliceId = ctrl.getString('spliceId') ?? ''
-          const pinnedKey = ctrl.getString('hostPubKey') ?? ''
+          candSpliceId = getStr(ctrl, 'spliceId') ?? ''
+          const pinnedKey = getStr(ctrl, 'hostPubKey') ?? ''
           if (pinnedKey !== '' && pinnedKey !== this.host.pubKey) {
             task.close({ code: 4002, reason: 'Host key pin mismatch' })
             handleFailure('主机公钥指纹异常变更，已阻断连接', true)
@@ -296,18 +297,18 @@ export class HostConnection {
 
         let helloObj = ctrl
         if (cand.isRelay && ctrlType === 'splice.frame') {
-          helloObj = JSON.parse(ctrl.getString('data') ?? '{}') as UTSJSONObject
+          helloObj = JSON.parse(getStr(ctrl, 'data') ?? '{}') as JsonObject
         }
-        const hType = helloObj.getString('type') ?? ''
+        const hType = getStr(helloObj, 'type') ?? ''
         if (hType === 'host.error') {
-          const code = helloObj.getString('code') ?? ''
+          const code = getStr(helloObj, 'code') ?? ''
           const isAuth = code === 'OTP_INVALID' || code === 'OTP_USED' || code === 'OTP_EXPIRED' || code === 'KEY_PIN_MISMATCH' || code === 'DEVICE_REVOKED'
           task.close({ code: 4001, reason: code })
-          handleFailure(helloObj.getString('error') ?? '握手失败', isAuth)
+          handleFailure(getStr(helloObj, 'error') ?? '握手失败', isAuth)
           return
         }
         if (hType === 'host.hello') {
-          const hostEph = helloObj.getString('hostEphemeralPubB64') ?? ''
+          const hostEph = getStr(helloObj, 'hostEphemeralPubB64') ?? ''
           candSessionId = deriveChannelFromHandshake(this.host.hostId, this.host.pubKey, hostEph, clientEphPub)
           candHandshaked = true
           settled = true
@@ -318,7 +319,7 @@ export class HostConnection {
           this.host.online = true
           this.host.latencyMs = Date.now() - t0
           this.host.activeTrack = cand.trackLabel
-          this.host.bootId = helloObj.getString('bootId') ?? ''
+          this.host.bootId = getStr(helloObj, 'bootId') ?? ''
           abortAllExcept(task)
           if (onReady != null) onReady(true, '')
         }
@@ -360,7 +361,7 @@ export class HostConnection {
     }
   }
 
-  rpc(method: string, params: UTSJSONObject, cb: RpcCallback) {
+  rpc(method: string, params: JsonObject, cb: RpcCallback) {
     if (!this.connected || this.socket == null) {
       cb(false, null, '主机离线')
       return

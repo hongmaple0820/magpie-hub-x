@@ -1,20 +1,21 @@
-<script lang="uts">
-import { initHubStore, refreshActiveHost } from './stores/hub.uts'
-import { refreshSafeArea } from './utils/layout.uts'
+<script setup lang="ts">
+import { onHide, onLaunch, onShow } from '@dcloudio/uni-app'
+import { initHubStore, refreshActiveHost } from './stores/hub'
+import { refreshSafeArea } from './utils/layout'
 
-export default {
-  onLaunch() {
-    refreshSafeArea()
-    initHubStore()
-  },
-  onShow() {
-    refreshSafeArea()
-    refreshActiveHost()
-  },
-  onHide() {
-    // 切后台降级为系统通知 / 灵动岛 / 悬浮宠接力
-  }
-}
+onLaunch(() => {
+  refreshSafeArea()
+  initHubStore()
+})
+
+onShow(() => {
+  refreshSafeArea()
+  refreshActiveHost()
+})
+
+onHide(() => {
+  // 切后台降级为系统通知 / 灵动岛 / 悬浮宠接力
+})
 </script>
 
 <style lang="scss">

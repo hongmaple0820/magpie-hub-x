@@ -1,4 +1,5 @@
 import { reactive } from 'vue'
+import { getArr, getBool, getNum, getObj, getStr } from '../utils/hub-protocol'
 import type {
   AgentStreamState,
   BotProfile,
@@ -10,6 +11,7 @@ import type {
   IntelPayload,
   IntelResetProvider,
   IslandState,
+  JsonObject,
   NoteItem,
   PairingOffer,
   PetChatMessage,
@@ -27,8 +29,8 @@ import type {
   UsageModelRow,
   UsagePayload,
   VoiceTelemetry,
-} from '../utils/protocol.uts'
-import { connections, connectHost } from '../utils/transport.uts'
+} from '../utils/hub-protocol'
+import { connections, connectHost } from '../utils/transport'
 import { updateDynamicIsland } from '@/uni_modules/magpie-island-uts'
 import { postApprovalNotification } from '@/uni_modules/magpie-push-uts'
 import { pushWristDigest } from '@/uni_modules/magpie-wearable-uts'
@@ -151,53 +153,53 @@ function syncIslandAndPet() {
   updateDynamicIsland(hubStore.island)
 }
 
-function parseQuotasPayload(raw: UTSJSONObject | null): QuotasPayload | null {
+function parseQuotasPayload(raw: JsonObject | null): QuotasPayload | null {
   if (raw == null) return null
   const clients: QuotaClientItem[] = []
-  const rawClients = raw.getArray<UTSJSONObject>('clients') ?? []
+  const rawClients = getArr<JsonObject>(raw, 'clients') ?? []
   for (let i = 0; i < rawClients.length; i++) {
     const c = rawClients[i]
-    const acc = c.getJSON('account')
-    const q = c.getJSON('quotas')
+    const acc = getObj(c, 'account')
+    const q = getObj(c, 'quotas')
     clients.push({
-      client: c.getString('client') ?? 'unknown',
-      status: c.getString('status') ?? 'unknown',
-      notice: c.getString('notice') ?? '',
-      plan: acc?.getString('plan') ?? '',
-      label: acc?.getString('label') ?? '',
-      sessionPercent: q?.getNumber('session.percent') ?? null,
-      weekPercent: q?.getNumber('week.percent') ?? null,
+      client: getStr(c, 'client') ?? 'unknown',
+      status: getStr(c, 'status') ?? 'unknown',
+      notice: getStr(c, 'notice') ?? '',
+      plan: getStr(acc, 'plan') ?? '',
+      label: getStr(acc, 'label') ?? '',
+      sessionPercent: getNum(q, 'session.percent'),
+      weekPercent: getNum(q, 'week.percent'),
     })
   }
 
   const providers: QuotaProviderItem[] = []
-  const rawProvs = raw.getArray<UTSJSONObject>('providers') ?? []
+  const rawProvs = getArr<JsonObject>(raw, 'providers') ?? []
   for (let i = 0; i < rawProvs.length; i++) {
     const p = rawProvs[i]
     const windows: QuotaWindowItem[] = []
-    const rawWs = p.getArray<UTSJSONObject>('windows') ?? []
+    const rawWs = getArr<JsonObject>(p, 'windows') ?? []
     for (let j = 0; j < rawWs.length; j++) {
       const w = rawWs[j]
       windows.push({
-        name: w.getString('name') ?? '',
-        percent: w.getNumber('percent') ?? null,
-        left: w.getNumber('left') ?? null,
-        display: w.getString('display') ?? '',
-        resetsAt: w.getString('resetsAt') ?? '',
-        runsOut: w.getString('runsOut') ?? '',
-        status: w.getString('status') ?? 'normal',
+        name: getStr(w, 'name') ?? '',
+        percent: getNum(w, 'percent'),
+        left: getNum(w, 'left'),
+        display: getStr(w, 'display') ?? '',
+        resetsAt: getStr(w, 'resetsAt') ?? '',
+        runsOut: getStr(w, 'runsOut') ?? '',
+        status: getStr(w, 'status') ?? 'normal',
       })
     }
-    const ln = p.getJSON('limitNotice')
+    const ln = getObj(p, 'limitNotice')
     providers.push({
-      id: p.getString('id') ?? String(i),
-      provider: p.getString('provider') ?? '',
-      name: p.getString('name') ?? '',
-      plan: p.getString('plan') ?? '',
-      user: p.getString('user') ?? '',
-      freshness: p.getString('freshness') ?? 'unknown',
-      stale: p.getBoolean('stale') ?? false,
-      limitNoticeReason: ln?.getString('why') ?? '',
+      id: getStr(p, 'id') ?? String(i),
+      provider: getStr(p, 'provider') ?? '',
+      name: getStr(p, 'name') ?? '',
+      plan: getStr(p, 'plan') ?? '',
+      user: getStr(p, 'user') ?? '',
+      freshness: getStr(p, 'freshness') ?? 'unknown',
+      stale: getBool(p, 'stale') ?? false,
+      limitNoticeReason: getStr(ln, 'why') ?? '',
       windows,
     })
   }
@@ -205,158 +207,158 @@ function parseQuotasPayload(raw: UTSJSONObject | null): QuotasPayload | null {
   return {
     clients,
     providers,
-    staleCount: raw.getNumber('providerTotals.stale') ?? 0,
+    staleCount: getNum(raw, 'providerTotals.stale') ?? 0,
   }
 }
 
-function parseUsagePayload(raw: UTSJSONObject | null, period: string, scope: string): UsagePayload | null {
+function parseUsagePayload(raw: JsonObject | null, period: string, scope: string): UsagePayload | null {
   if (raw == null) return null
   const byClient: UsageClientRow[] = []
-  const rawByClient = raw.getJSON('byClient')
+  const rawByClient = getObj(raw, 'byClient')
   if (rawByClient != null) {
     const keys = Object.keys(rawByClient)
     for (let i = 0; i < keys.length; i++) {
       const cid = keys[i]
-      const row = rawByClient.getJSON(cid)
+      const row = getObj(rawByClient, cid)
       if (row == null) continue
       byClient.push({
         client: cid,
-        inTokens: row.getNumber('in') ?? 0,
-        outTokens: row.getNumber('out') ?? 0,
-        cacheRead: row.getNumber('cacheRead') ?? 0,
-        total: row.getNumber('total') ?? 0,
-        costUsd: row.getNumber('cost') ?? 0,
-        events: row.getNumber('events') ?? 0,
-        source: row.getString('source') ?? 'local',
+        inTokens: getNum(row, 'in') ?? 0,
+        outTokens: getNum(row, 'out') ?? 0,
+        cacheRead: getNum(row, 'cacheRead') ?? 0,
+        total: getNum(row, 'total') ?? 0,
+        costUsd: getNum(row, 'cost') ?? 0,
+        events: getNum(row, 'events') ?? 0,
+        source: getStr(row, 'source') ?? 'local',
       })
     }
     byClient.sort((a, b) => b.total - a.total)
   }
 
   const byModel: UsageModelRow[] = []
-  const rawByModel = raw.getArray<UTSJSONObject>('byModel') ?? []
+  const rawByModel = getArr<JsonObject>(raw, 'byModel') ?? []
   for (let i = 0; i < rawByModel.length; i++) {
     const m = rawByModel[i]
-    const iT = m.getNumber('in') ?? 0
-    const oT = m.getNumber('out') ?? 0
+    const iT = getNum(m, 'in') ?? 0
+    const oT = getNum(m, 'out') ?? 0
     byModel.push({
-      model: m.getString('model') ?? 'unknown',
+      model: getStr(m, 'model') ?? 'unknown',
       inTokens: iT,
       outTokens: oT,
-      cacheRead: m.getNumber('cacheRead') ?? 0,
+      cacheRead: getNum(m, 'cacheRead') ?? 0,
       total: iT + oT,
-      costUsd: m.getNumber('cost') ?? null,
+      costUsd: getNum(m, 'cost'),
     })
   }
 
   return {
-    period: raw.getString('period') ?? period,
-    scope: raw.getString('scope') ?? scope,
-    totalTokens: raw.getNumber('totals.total') ?? 0,
-    inTokens: raw.getNumber('totals.in') ?? 0,
-    outTokens: raw.getNumber('totals.out') ?? 0,
-    cacheRead: raw.getNumber('totals.cacheRead') ?? 0,
-    events: raw.getNumber('totals.events') ?? 0,
-    costUsd: raw.getNumber('cost.usd') ?? 0,
-    cacheSavedUsd: raw.getNumber('cost.cacheSavedUsd') ?? 0,
-    costBasis: raw.getString('cost.basis') ?? '',
-    avgTtftMs: raw.getNumber('health.avgTtftMs') ?? null,
-    scanning: raw.getBoolean('scanning') ?? false,
+    period: getStr(raw, 'period') ?? period,
+    scope: getStr(raw, 'scope') ?? scope,
+    totalTokens: getNum(raw, 'totals.total') ?? 0,
+    inTokens: getNum(raw, 'totals.in') ?? 0,
+    outTokens: getNum(raw, 'totals.out') ?? 0,
+    cacheRead: getNum(raw, 'totals.cacheRead') ?? 0,
+    events: getNum(raw, 'totals.events') ?? 0,
+    costUsd: getNum(raw, 'cost.usd') ?? 0,
+    cacheSavedUsd: getNum(raw, 'cost.cacheSavedUsd') ?? 0,
+    costBasis: getStr(raw, 'cost.basis') ?? '',
+    avgTtftMs: getNum(raw, 'health.avgTtftMs'),
+    scanning: getBool(raw, 'scanning') ?? false,
     byClient,
     byModel,
   }
 }
 
-function parseIntelPayload(raw: UTSJSONObject | null): IntelPayload | null {
+function parseIntelPayload(raw: JsonObject | null): IntelPayload | null {
   if (raw == null) return null
-  const resetsObj = raw.getJSON('resets')
+  const resetsObj = getObj(raw, 'resets')
   const resets: IntelResetProvider[] = []
-  const rawProvs = resetsObj?.getArray<UTSJSONObject>('providers') ?? []
+  const rawProvs = getArr<JsonObject>(resetsObj, 'providers') ?? []
   for (let i = 0; i < rawProvs.length; i++) {
     const p = rawProvs[i]
-    const pendingArr = p.getArray<UTSJSONObject>('pending') ?? []
+    const pendingArr = getArr<JsonObject>(p, 'pending') ?? []
     const firstPending = pendingArr.length > 0 ? pendingArr[0] : null
-    const latest = p.getJSON('latest')
-    const cmp = p.getJSON('comparison')
+    const latest = getObj(p, 'latest')
+    const cmp = getObj(p, 'comparison')
     resets.push({
-      provider: p.getString('provider') ?? '',
-      label: p.getString('label') ?? (p.getString('provider') ?? ''),
-      consensus: cmp?.getString('consensus') ?? 'none',
-      compareNote: cmp?.getString('compareNote') ?? '',
-      pendingTitle: firstPending?.getString('title') ?? '',
-      pendingWindow: firstPending?.getString('windowText') ?? '',
-      latestTitle: latest?.getString('title') ?? '',
-      latestConfirmTime: latest?.getString('confirmTime') ?? '',
+      provider: getStr(p, 'provider') ?? '',
+      label: getStr(p, 'label') ?? (getStr(p, 'provider') ?? ''),
+      consensus: getStr(cmp, 'consensus') ?? 'none',
+      compareNote: getStr(cmp, 'compareNote') ?? '',
+      pendingTitle: getStr(firstPending, 'title') ?? '',
+      pendingWindow: getStr(firstPending, 'windowText') ?? '',
+      latestTitle: getStr(latest, 'title') ?? '',
+      latestConfirmTime: getStr(latest, 'confirmTime') ?? '',
     })
   }
 
-  const dealsObj = raw.getJSON('deals')
+  const dealsObj = getObj(raw, 'deals')
   const freeModels: IntelDealItem[] = []
-  const rawFree = dealsObj?.getArray<UTSJSONObject>('freeModels') ?? []
+  const rawFree = getArr<JsonObject>(dealsObj, 'freeModels') ?? []
   for (let i = 0; i < rawFree.length && i < 16; i++) {
     const d = rawFree[i]
     freeModels.push({
-      id: d.getString('id') ?? String(i),
-      name: d.getString('name') ?? (d.getString('id') ?? ''),
-      provider: d.getString('provider') ?? 'openrouter',
-      contextLength: d.getNumber('contextLength') ?? null,
+      id: getStr(d, 'id') ?? String(i),
+      name: getStr(d, 'name') ?? (getStr(d, 'id') ?? ''),
+      provider: getStr(d, 'provider') ?? 'openrouter',
+      contextLength: getNum(d, 'contextLength'),
       source: 'openrouter',
     })
   }
 
   const communityDeals: IntelDealItem[] = []
-  const rawComm = dealsObj?.getArray<UTSJSONObject>('communityDeals') ?? []
+  const rawComm = getArr<JsonObject>(dealsObj, 'communityDeals') ?? []
   for (let i = 0; i < rawComm.length && i < 10; i++) {
     const d = rawComm[i]
     communityDeals.push({
-      id: d.getString('id') ?? String(i),
-      name: d.getString('title') ?? '',
-      provider: d.getString('provider') ?? 'aihot',
+      id: getStr(d, 'id') ?? String(i),
+      name: getStr(d, 'title') ?? '',
+      provider: getStr(d, 'provider') ?? 'aihot',
       contextLength: null,
       source: 'aihot',
     })
   }
 
   const providersHealth: IntelHealthItem[] = []
-  const rawHealth = raw.getArray<UTSJSONObject>('providersHealth') ?? []
+  const rawHealth = getArr<JsonObject>(raw, 'providersHealth') ?? []
   for (let i = 0; i < rawHealth.length; i++) {
     const h = rawHealth[i]
     providersHealth.push({
-      id: h.getString('id') ?? '',
-      name: h.getString('name') ?? '',
-      status: h.getString('status') ?? 'idle',
-      latencyMs: h.getNumber('latencyMs') ?? null,
-      itemCount: h.getNumber('itemCount') ?? 0,
+      id: getStr(h, 'id') ?? '',
+      name: getStr(h, 'name') ?? '',
+      status: getStr(h, 'status') ?? 'idle',
+      latencyMs: getNum(h, 'latencyMs'),
+      itemCount: getNum(h, 'itemCount') ?? 0,
     })
   }
 
   return {
-    enabled: raw.getBoolean('enabled') ?? true,
-    offline: raw.getBoolean('offline') ?? false,
-    pendingCount: resetsObj?.getNumber('pendingCount') ?? 0,
-    agreedCount: resetsObj?.getNumber('agreedCount') ?? 0,
+    enabled: getBool(raw, 'enabled') ?? true,
+    offline: getBool(raw, 'offline') ?? false,
+    pendingCount: getNum(resetsObj, 'pendingCount') ?? 0,
+    agreedCount: getNum(resetsObj, 'agreedCount') ?? 0,
     resets,
-    freeCount: dealsObj?.getNumber('freeCount') ?? freeModels.length,
+    freeCount: getNum(dealsObj, 'freeCount') ?? freeModels.length,
     freeModels,
     communityDeals,
     providersHealth,
   }
 }
 
-function handleAgentEvent(ev: UTSJSONObject) {
-  const sessionKey = ev.getString('sessionKey') ?? ''
+function handleAgentEvent(ev: JsonObject) {
+  const sessionKey = getStr(ev, 'sessionKey') ?? ''
   if (sessionKey === '') return
-  const evType = ev.getString('type') ?? ''
-  const seq = ev.getNumber('seq') ?? 0
-  let st = hubStore.activeStreams.find((s) => s.sessionKey === sessionKey)
+  const evType = getStr(ev, 'type') ?? ''
+  const seq = getNum(ev, 'seq') ?? 0
+  const st = hubStore.activeStreams.find((s) => s.sessionKey === sessionKey)
 
   if (evType === 'turn.started') {
     const fresh: AgentStreamState = {
       sessionKey,
-      groupId: ev.getString('groupId') ?? '',
-      botId: ev.getString('botId') ?? '',
-      instanceId: ev.getString('instanceId') ?? '',
-      turnToken: ev.getString('turnToken') ?? '',
+      groupId: getStr(ev, 'groupId') ?? '',
+      botId: getStr(ev, 'botId') ?? '',
+      instanceId: getStr(ev, 'instanceId') ?? '',
+      turnToken: getStr(ev, 'turnToken') ?? '',
       status: 'running',
       text: '',
       tools: [],
@@ -377,9 +379,9 @@ function handleAgentEvent(ev: UTSJSONObject) {
   st.latestSeq = seq
 
   if (evType === 'agent.delta') {
-    st.text += ev.getString('text') ?? ''
+    st.text += getStr(ev, 'text') ?? ''
   } else if (evType === 'agent.tool.call') {
-    const tName = ev.getString('toolName') ?? 'tool'
+    const tName = getStr(ev, 'toolName') ?? 'tool'
     if (!st.tools.includes(tName)) st.tools.push(tName)
   } else if (evType === 'turn.done' || evType === 'turn.cancelled' || evType === 'turn.error') {
     st.status = evType === 'turn.done' ? 'done' : (evType === 'turn.cancelled' ? 'cancelled' : 'error')
@@ -444,23 +446,23 @@ function connectHostNode(node: HostNode, otp: string, offer: PairingOffer | null
       if (event === 'inbox.changed') {
         refreshActiveHost()
       } else if (event === 'room.message') {
-        if (hubStore.activeGroupId !== '' && data.getString('groupId') === hubStore.activeGroupId) {
+        if (hubStore.activeGroupId !== '' && getStr(data, 'groupId') === hubStore.activeGroupId) {
           loadGroupMessages(hubStore.activeGroupId)
         }
       } else if (event === 'agent.event') {
         handleAgentEvent(data)
       } else if (event === 'voice.tts.chunk') {
-        const ep = data.getNumber('epoch') ?? 1
+        const ep = getNum(data, 'epoch') ?? 1
         if (ep >= hubStore.voiceEpoch) {
           hubStore.voiceEpoch = ep
-          const txt = data.getString('text') ?? ''
+          const txt = getStr(data, 'text') ?? ''
           if (txt !== '') {
             hubStore.voiceLastSpoken = txt
             speakText(txt)
           }
         }
       } else if (event === 'voice.tts.flush') {
-        const ep = data.getNumber('epoch') ?? (hubStore.voiceEpoch + 1)
+        const ep = getNum(data, 'epoch') ?? (hubStore.voiceEpoch + 1)
         hubStore.voiceEpoch = ep
         stopVoiceCapture()
       }
@@ -478,20 +480,20 @@ export function refreshActiveHost() {
   hubStore.loading = true
   conn.rpc(
     'hud.snapshot',
-    { period: hubStore.usagePeriod, scope: hubStore.usageScope } as UTSJSONObject,
+    { period: hubStore.usagePeriod, scope: hubStore.usageScope },
     (ok, res, _err) => {
       hubStore.loading = false
       if (!ok || res == null) return
       const prevIds = new Set(hubStore.inbox.map((x) => x.id))
-      hubStore.inbox = (res.getArray<InboxItem>('inbox.items') ?? [])
-      hubStore.sessions = (res.getArray<SessionItem>('sessions') ?? [])
-      hubStore.bots = (res.getArray<BotProfile>('bots') ?? [])
-      hubStore.groups = (res.getArray<GroupWorkspace>('groups') ?? [])
-      hubStore.quotas = parseQuotasPayload(res.getJSON('quotas'))
-      hubStore.usage = parseUsagePayload(res.getJSON('tokens'), hubStore.usagePeriod, hubStore.usageScope)
-      hubStore.intel = parseIntelPayload(res.getJSON('intel'))
-      hubStore.todos = (res.getArray<TodoItem>('todos.items') ?? [])
-      hubStore.notes = (res.getArray<NoteItem>('notes.items') ?? [])
+      hubStore.inbox = getArr<InboxItem>(res, 'inbox.items') ?? []
+      hubStore.sessions = getArr<SessionItem>(res, 'sessions') ?? []
+      hubStore.bots = getArr<BotProfile>(res, 'bots') ?? []
+      hubStore.groups = getArr<GroupWorkspace>(res, 'groups') ?? []
+      hubStore.quotas = parseQuotasPayload(getObj(res, 'quotas'))
+      hubStore.usage = parseUsagePayload(getObj(res, 'tokens'), hubStore.usagePeriod, hubStore.usageScope)
+      hubStore.intel = parseIntelPayload(getObj(res, 'intel'))
+      hubStore.todos = getArr<TodoItem>(res, 'todos.items') ?? []
+      hubStore.notes = getArr<NoteItem>(res, 'notes.items') ?? []
 
       const topNew = hubStore.inbox.find((i) => i.group === 'decide' && !prevIds.has(i.id))
       if (topNew != null) {
@@ -508,7 +510,7 @@ export function loadComputeUsage(period: string, scope: string) {
   hubStore.usageScope = scope
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('compute.usage', { period, scope } as UTSJSONObject, (ok, res) => {
+  conn.rpc('compute.usage', { period, scope }, (ok, res) => {
     if (ok && res != null) {
       hubStore.usage = parseUsagePayload(res, period, scope)
     }
@@ -518,7 +520,7 @@ export function loadComputeUsage(period: string, scope: string) {
 export function refreshComputeQuotas() {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('compute.quotas', {} as UTSJSONObject, (ok, res) => {
+  conn.rpc('compute.quotas', {}, (ok, res) => {
     if (ok && res != null) {
       hubStore.quotas = parseQuotasPayload(res)
     }
@@ -528,7 +530,7 @@ export function refreshComputeQuotas() {
 export function refreshComputeIntel(force: boolean = false) {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('compute.intel', { force } as UTSJSONObject, (ok, res) => {
+  conn.rpc('compute.intel', { force }, (ok, res) => {
     if (ok && res != null) {
       hubStore.intel = parseIntelPayload(res)
     }
@@ -539,9 +541,9 @@ export function loadGroupMessages(groupId: string) {
   if (groupId === '') return
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('groups.messages', { groupId, limit: 120 } as UTSJSONObject, (ok, res) => {
+  conn.rpc('groups.messages', { groupId, limit: 120 }, (ok, res) => {
     if (ok && res != null) {
-      hubStore.roomMessages = (res.getArray<RoomMessage>('messages') ?? [])
+      hubStore.roomMessages = getArr<RoomMessage>(res, 'messages') ?? []
     }
   })
 }
@@ -549,9 +551,9 @@ export function loadGroupMessages(groupId: string) {
 export function loadSessionTree() {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('sessions.tree', {} as UTSJSONObject, (ok, res) => {
+  conn.rpc('sessions.tree', {}, (ok, res) => {
     if (ok && res != null) {
-      hubStore.sessionTree = (res.getArray<SessionTreeNode>('tree') ?? [])
+      hubStore.sessionTree = getArr<SessionTreeNode>(res, 'tree') ?? []
     }
   })
 }
@@ -559,7 +561,7 @@ export function loadSessionTree() {
 export function cancelActiveStream(sessionKey: string, turnToken: string) {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('agent.cancel', { sessionKey, turnToken } as UTSJSONObject, (ok, _res, err) => {
+  conn.rpc('agent.cancel', { sessionKey, turnToken }, (ok, _res, err) => {
     if (!ok) uni.showToast({ title: err || '取消失败', icon: 'none' })
   })
 }
@@ -567,7 +569,7 @@ export function cancelActiveStream(sessionKey: string, turnToken: string) {
 export function steerActiveStream(sessionKey: string, prompt: string, mode: string = 'queue') {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('agent.steer', { sessionKey, prompt, mode } as UTSJSONObject, (ok, _res, err) => {
+  conn.rpc('agent.steer', { sessionKey, prompt, mode }, (ok, _res, err) => {
     if (!ok) uni.showToast({ title: err || '插话失败', icon: 'none' })
   })
 }
@@ -575,31 +577,31 @@ export function steerActiveStream(sessionKey: string, prompt: string, mode: stri
 export function loadPetWorkshop() {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('pet.packs', {} as UTSJSONObject, (ok, res) => {
+  conn.rpc('pet.packs', {}, (ok, res) => {
     if (ok && res != null) {
-      hubStore.petPacks = (res.getArray<PetPackItem>('packs') ?? [])
+      hubStore.petPacks = getArr<PetPackItem>(res, 'packs') ?? []
     }
   })
-  conn.rpc('pet.chat.history', {} as UTSJSONObject, (ok, res) => {
+  conn.rpc('pet.chat.history', {}, (ok, res) => {
     if (ok && res != null) {
-      hubStore.petChat = (res.getArray<PetChatMessage>('messages') ?? [])
+      hubStore.petChat = getArr<PetChatMessage>(res, 'messages') ?? []
     }
   })
-  conn.rpc('todos.list', {} as UTSJSONObject, (ok, res) => {
-    if (ok && res != null) hubStore.todos = (res.getArray<TodoItem>('items') ?? [])
+  conn.rpc('todos.list', {}, (ok, res) => {
+    if (ok && res != null) hubStore.todos = getArr<TodoItem>(res, 'items') ?? []
   })
-  conn.rpc('notes.list', { archived: false } as UTSJSONObject, (ok, res) => {
-    if (ok && res != null) hubStore.notes = (res.getArray<NoteItem>('items') ?? [])
+  conn.rpc('notes.list', { archived: false }, (ok, res) => {
+    if (ok && res != null) hubStore.notes = getArr<NoteItem>(res, 'items') ?? []
   })
 }
 
 export function sendPetMessage(text: string, cb?: (ok: boolean, action: string | null) => void) {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('pet.chat.send', { text } as UTSJSONObject, (ok, res) => {
+  conn.rpc('pet.chat.send', { text }, (ok, res) => {
     if (ok && res != null) {
-      hubStore.petChat = (res.getArray<PetChatMessage>('messages') ?? [])
-      const act = res.getString('action') ?? null
+      hubStore.petChat = getArr<PetChatMessage>(res, 'messages') ?? []
+      const act = getStr(res, 'action')
       if (cb != null) cb(true, act)
     } else if (cb != null) {
       cb(false, null)
@@ -610,7 +612,7 @@ export function sendPetMessage(text: string, cb?: (ok: boolean, action: string |
 export function clearPetChat() {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('pet.chat.clear', {} as UTSJSONObject, (ok) => {
+  conn.rpc('pet.chat.clear', {}, (ok) => {
     if (ok) hubStore.petChat = []
   })
 }
@@ -618,32 +620,32 @@ export function clearPetChat() {
 export function addHubTodo(text: string) {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('todos.add', { text } as UTSJSONObject, (ok, res) => {
-    if (ok && res != null) hubStore.todos = (res.getArray<TodoItem>('items') ?? [])
+  conn.rpc('todos.add', { text }, (ok, res) => {
+    if (ok && res != null) hubStore.todos = getArr<TodoItem>(res, 'items') ?? []
   })
 }
 
 export function toggleHubTodo(id: string) {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('todos.toggle', { id } as UTSJSONObject, (ok, res) => {
-    if (ok && res != null) hubStore.todos = (res.getArray<TodoItem>('items') ?? [])
+  conn.rpc('todos.toggle', { id }, (ok, res) => {
+    if (ok && res != null) hubStore.todos = getArr<TodoItem>(res, 'items') ?? []
   })
 }
 
 export function deleteHubTodo(id: string) {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('todos.delete', { id } as UTSJSONObject, (ok, res) => {
-    if (ok && res != null) hubStore.todos = (res.getArray<TodoItem>('items') ?? [])
+  conn.rpc('todos.delete', { id }, (ok, res) => {
+    if (ok && res != null) hubStore.todos = getArr<TodoItem>(res, 'items') ?? []
   })
 }
 
 export function addHubNote(body: string) {
   const conn = connections.get(hubStore.activeHostId)
   if (conn == null || !conn.connected) return
-  conn.rpc('notes.add', { body } as UTSJSONObject, (ok, res) => {
-    if (ok && res != null) hubStore.notes = (res.getArray<NoteItem>('items') ?? [])
+  conn.rpc('notes.add', { body }, (ok, res) => {
+    if (ok && res != null) hubStore.notes = getArr<NoteItem>(res, 'items') ?? []
   })
 }
 
@@ -659,7 +661,7 @@ export function answerInboxAsk(item: InboxItem, value: string, feedback: string 
       feedback,
       by: 'mobile',
       biometricVerified
-    } as UTSJSONObject,
+    },
     (ok, _res, err) => {
       if (ok) {
         hubStore.inbox = hubStore.inbox.filter((x) => x.id !== item.id)
