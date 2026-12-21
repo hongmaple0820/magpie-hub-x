@@ -1,4 +1,4 @@
-import type { PetMood } from '../../../../utils/protocol.uts'
+type PetMood = 'idle' | 'sleep' | 'working' | 'waiting' | 'happy' | 'alert'
 
 export function triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void {
   try {
