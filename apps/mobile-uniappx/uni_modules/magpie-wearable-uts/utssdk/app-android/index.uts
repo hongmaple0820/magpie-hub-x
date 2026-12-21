@@ -46,7 +46,7 @@ export function pushWristDigest(packetJson: string): void {
   const ag = pkt.getString('ag') ?? 'Agent'
   const summary = pkt.getString('s') ?? ''
   const rk = pkt.getNumber('rk') ?? 0
-  const shortTitle = (rk >= 2 ? `⛔${ag}` : `🐦${ag}`).slice(0, 12)
+  const shortTitle = (rk >= 2 ? `[危]${ag}` : ag).slice(0, 12)
 
   const builder = Build.VERSION.SDK_INT >= 26
     ? new Notification.Builder(ctx, CH_WRIST)

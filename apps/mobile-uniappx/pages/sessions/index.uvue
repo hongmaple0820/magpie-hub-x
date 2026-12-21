@@ -46,6 +46,17 @@
         </view>
       </view>
       <input v-model="newFolder" class="inp" placeholder="工作区路径（可选）" />
+      <scroll-view v-if="recentFolders.length > 0" class="folder-picks" scroll-x="true">
+        <view class="folder-picks-row">
+          <text
+            v-for="fp in recentFolders"
+            :key="fp"
+            class="folder-chip"
+            :class="{ on: newFolder === fp }"
+            @click="newFolder = fp"
+          >{{ shortFolderName(fp) }}</text>
+        </view>
+      </scroll-view>
       <input v-model="newPrompt" class="inp" placeholder="首条指令" confirm-type="send" @confirm="startNewSession" />
       <button class="submit-btn" :disabled="creating" @click="startNewSession">
         {{ creating ? '启动中' : '启动会话' }}
@@ -165,6 +176,32 @@ const clientFilters = computed((): AgentBrandMeta[] => {
   }
   return out
 })
+
+const recentFolders = computed((): string[] => {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (let i = 0; i < hubStore.groups.length; i++) {
+    const p = (hubStore.groups[i].workspacePath || '').trim()
+    if (p !== '' && p !== '.' && !seen.has(p)) {
+      seen.add(p)
+      out.push(p)
+    }
+  }
+  for (let i = 0; i < hubStore.sessions.length; i++) {
+    const p = (hubStore.sessions[i].project || '').trim()
+    if (p !== '' && p !== '.' && !seen.has(p)) {
+      seen.add(p)
+      out.push(p)
+    }
+  }
+  return out.slice(0, 6)
+})
+
+function shortFolderName(p: string): string {
+  const clean = p.replace(/[\\/]+$/, '')
+  const parts = clean.split(/[\\/]/)
+  return parts[parts.length - 1] || p
+}
 
 const filteredSessions = computed(() => {
   return hubStore.sessions.filter((s) => {
@@ -302,18 +339,36 @@ function openWork(projectPath: string, hostId?: string) {
 .seg.on { background-color: #1b1f27; color: #2bc4d8; font-weight: 700; }
 .filter-scroll { width: 100%; padding-bottom: 8px; }
 .filter-row { display: flex; flex-direction: row; align-items: center; padding: 0 16px; }
-.f-chip { display: flex; flex-direction: row; align-items: center; font-size: 11px; font-weight: 600; color: #768092; background-color: #14171d; border: 1px solid rgba(255,255,255,0.08); border-radius: 999px; padding: 4px 11px; margin-right: 6px; flex-shrink: 0; }
+.f-chip { display: flex; flex-direction: row; align-items: center; font-size: 12px; font-weight: 600; color: #768092; background-color: #14171d; border: 1px solid rgba(255,255,255,0.08); border-radius: 999px; padding: 4px 11px; margin-right: 6px; flex-shrink: 0; }
 .f-chip.on { background-color: rgba(43,196,216,0.14); border-color: #2bc4d8; color: #2bc4d8; }
 .f-chip.ok.on { background-color: rgba(45,212,160,0.14); border-color: #2dd4a0; color: #2dd4a0; }
 .f-chip.warn.on { background-color: rgba(245,158,11,0.16); border-color: #f59e0b; color: #f59e0b; }
 .f-dot { width: 6px; height: 6px; border-radius: 3px; margin-right: 5px; }
-.f-txt { font-size: 11px; color: inherit; }
+.f-txt { font-size: 12px; color: inherit; }
 .create-box { margin: 0 16px 10px; border-color: rgba(43,196,216,0.28); }
 .eng-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
 .eng-pill { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 999px; margin-right: 6px; margin-bottom: 6px; }
-.eng-pill-txt { font-size: 11px; color: #768092; font-weight: 600; }
+.eng-pill-txt { font-size: 12px; color: #768092; font-weight: 600; }
 .eng-pill-txt.on { color: #ffffff; font-weight: 700; }
 .inp { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.09); color: #f1f4f8; border-radius: 9px; padding: 9px 10px; font-size: 13px; margin-bottom: 8px; }
+.folder-picks { width: 100%; margin-bottom: 8px; }
+.folder-picks-row { display: flex; flex-direction: row; align-items: center; }
+.folder-chip {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #c5ccd8;
+  background-color: #101318;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  padding: 4px 10px;
+  margin-right: 6px;
+}
+.folder-chip.on {
+  background-color: rgba(43, 196, 216, 0.14);
+  border-color: #2bc4d8;
+  color: #2bc4d8;
+  font-weight: 600;
+}
 .submit-btn { width: 100%; height: 38px; line-height: 38px; background-color: #2bc4d8; color: #061317; font-size: 13px; font-weight: 700; border-radius: 9px; }
 .body { flex: 1; padding: 2px 16px 18px; }
 .empty-card { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
@@ -323,17 +378,17 @@ function openWork(projectPath: string, hostId?: string) {
 .tree-card.child { margin-left: 16px; border-left: 2px solid #2bc4d8; }
 .row-top { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 7px; }
 .row-left { display: flex; flex-direction: row; align-items: center; }
-.host-tag { font-size: 10px; color: #768092; background-color: #101318; border: 1px solid rgba(255,255,255,0.08); border-radius: 999px; padding: 1px 6px; margin-left: 6px; }
+.host-tag { font-size: 12px; color: #768092; background-color: #101318; border: 1px solid rgba(255,255,255,0.08); border-radius: 999px; padding: 1px 6px; margin-left: 6px; }
 .plat-badge { display: flex; flex-direction: row; align-items: center; border-width: 1px; border-style: solid; border-radius: 999px; padding: 2px 8px; }
-.plat-glyph { font-size: 9px; font-weight: 800; margin-right: 4px; }
-.plat-name { font-size: 11px; font-weight: 700; }
+.plat-glyph { font-size: 12px; font-weight: 800; margin-right: 4px; }
+.plat-name { font-size: 12px; font-weight: 700; }
 .st-pill { display: flex; flex-direction: row; align-items: center; border-radius: 999px; padding: 2px 8px; }
 .st-dot { width: 6px; height: 6px; border-radius: 3px; margin-right: 5px; }
-.st-txt { font-size: 10px; font-weight: 700; }
+.st-txt { font-size: 12px; font-weight: 700; }
 .sess-title { font-size: 14px; font-weight: 700; color: #f1f4f8; line-height: 1.4; }
 .sess-sub { font-size: 12px; color: #768092; margin-top: 4px; word-break: break-all; }
 .sess-acts { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 10px; }
-.mini-btn { height: 28px; line-height: 28px; background-color: #1b1f27; border: 1px solid rgba(255,255,255,0.08); color: #e4e9f2; font-size: 11px; font-weight: 600; border-radius: 7px; margin-right: 6px; margin-bottom: 4px; padding: 0 10px; }
+.mini-btn { height: 28px; line-height: 28px; background-color: #1b1f27; border: 1px solid rgba(255,255,255,0.08); color: #e4e9f2; font-size: 12px; font-weight: 600; border-radius: 7px; margin-right: 6px; margin-bottom: 4px; padding: 0 10px; }
 .mini-btn.on { border-color: #2bc4d8; color: #2bc4d8; }
 .mini-btn.danger { background-color: rgba(244,63,94,0.12); border-color: rgba(244,63,94,0.28); color: #f43f5e; }
 .quick-send-row { display: flex; flex-direction: row; align-items: center; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.06); }

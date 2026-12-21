@@ -22,6 +22,9 @@
           <text class="pv-v tabular-nums">{{ parsedPreview.candidates.length }} 条候选</text>
         </view>
       </view>
+      <view v-else-if="manualUri.trim() !== ''" class="invalid-box">
+        <text class="invalid-txt">配对链接格式无效，请从电脑端「设置 · 移动远控」复制完整链接</text>
+      </view>
       <view class="btn-row">
         <button class="ghost-btn" @click="pasteFromClipboard">粘贴</button>
         <button class="bind-btn" :disabled="pairing" @click="submitUri">
@@ -153,11 +156,23 @@ function submitUri() {
   margin-bottom: 10px;
 }
 .preview-box {
-  background-color: rgba(43, 196, 216, 0.07);
-  border: 1px solid rgba(43, 196, 216, 0.25);
-  border-radius: 9px;
-  padding: 9px 11px;
-  margin-bottom: 10px;
+  background-color: rgba(43, 196, 216, 0.08);
+  border: 1px solid rgba(43, 196, 216, 0.28);
+  border-radius: 10px;
+  padding: 11px 12px;
+  margin-bottom: 12px;
+}
+.invalid-box {
+  background-color: rgba(244, 63, 94, 0.1);
+  border: 1px solid rgba(244, 63, 94, 0.34);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.invalid-txt {
+  font-size: 12px;
+  color: #f43f5e;
+  line-height: 1.45;
 }
 .pv-row {
   display: flex;
@@ -169,7 +184,7 @@ function submitUri() {
   margin-bottom: 0;
 }
 .pv-k {
-  font-size: 11px;
+  font-size: 12px;
   color: #768092;
 }
 .pv-v {

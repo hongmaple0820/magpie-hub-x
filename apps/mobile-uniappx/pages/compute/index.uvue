@@ -33,7 +33,12 @@
             <text class="card-h">官方重置与状态监控</text>
             <text class="win-meta tabular-nums">预告 {{ intel.pendingCount }} · 在线 {{ intel.agreedCount }}</text>
           </view>
-          <view v-for="r in intel.resets" :key="r.provider" class="reset-row">
+          <view class="intel-filter-row">
+            <text class="if-chip" :class="{ on: intelFilter === 'all' }" @click="intelFilter = 'all'">全部 ({{ intel.resets.length }})</text>
+            <text class="if-chip" :class="{ on: intelFilter === 'pending' }" @click="intelFilter = 'pending'">有预告</text>
+            <text class="if-chip" :class="{ on: intelFilter === 'issue' }" @click="intelFilter = 'issue'">仅异常</text>
+          </view>
+          <view v-for="r in filteredResets" :key="r.provider" class="reset-row">
             <view class="row-between">
               <text class="tbl-name">{{ r.label }}</text>
               <text class="pill" :class="resetBadgeClass(r)">{{ resetBadgeText(r) }}</text>
@@ -214,12 +219,19 @@ import HostSwitcher from '../../components/HostSwitcher.uvue'
 const USD_TO_CNY = 7.25
 
 const tab = ref('intel')
+const intelFilter = ref('all')
 const refreshingQ = ref(false)
 const refreshingI = ref(false)
 
 const quotas = computed(() => hubStore.quotas)
 const usage = computed(() => hubStore.usage)
 const intel = computed(() => hubStore.intel ?? hubStore.standaloneIntel)
+const filteredResets = computed((): IntelResetProvider[] => {
+  const list = intel.value?.resets ?? []
+  if (intelFilter.value === 'pending') return list.filter((r) => r.pendingTitle !== '')
+  if (intelFilter.value === 'issue') return list.filter((r) => r.consensus === 'status-degraded' || r.vendorHealthy === false)
+  return list
+})
 const period = computed(() => hubStore.usagePeriod)
 const scope = computed(() => hubStore.usageScope)
 const polarity = computed(() => hubStore.quotaPolarity)
@@ -329,7 +341,7 @@ function goPair() {
 .hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 16px 6px; }
 .hdr-title { font-size: 19px; font-weight: 800; color: #f1f4f8; letter-spacing: -0.3px; }
 .hdr-acts { display: flex; flex-direction: row; }
-.hdr-chip { height: 28px; line-height: 28px; background-color: #14171d; border: 1px solid rgba(255,255,255,0.09); color: #c5ccd8; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 0 11px; margin-left: 6px; }
+.hdr-chip { height: 28px; line-height: 28px; background-color: #14171d; border: 1px solid rgba(255,255,255,0.09); color: #c5ccd8; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 0 11px; margin-left: 6px; }
 .seg-bar { display: flex; flex-direction: row; margin: 0 16px 10px; padding: 3px; background-color: #14171d; border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; }
 .seg-item { flex: 1; text-align: center; padding: 7px 0; color: #768092; border-radius: 7px; font-size: 12px; font-weight: 600; }
 .seg-item.on { color: #2bc4d8; background-color: #1b1f27; font-weight: 700; }
@@ -337,7 +349,7 @@ function goPair() {
 .bar-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .bar-label { font-size: 12px; font-weight: 700; color: #768092; }
 .pill-grp { display: flex; flex-direction: row; }
-.chip-btn { height: 28px; line-height: 28px; background-color: #14171d; border: 1px solid rgba(255,255,255,0.08); color: #c5ccd8; font-size: 11px; font-weight: 600; padding: 0 10px; border-radius: 999px; margin-right: 5px; }
+.chip-btn { height: 28px; line-height: 28px; background-color: #14171d; border: 1px solid rgba(255,255,255,0.08); color: #c5ccd8; font-size: 12px; font-weight: 600; padding: 0 10px; border-radius: 999px; margin-right: 5px; }
 .chip-btn.primary { background-color: #2bc4d8; border-color: #2bc4d8; color: #061317; font-weight: 700; }
 .empty-card { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
 .empty-txt { font-size: 13px; color: #768092; }
@@ -346,18 +358,18 @@ function goPair() {
 .card-head { margin-bottom: 6px; }
 .card-h { font-size: 14px; font-weight: 700; color: #f1f4f8; }
 .card-p { font-size: 12px; color: #768092; margin-top: 3px; }
-.pill { font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 999px; flex-shrink: 0; }
+.pill { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; flex-shrink: 0; }
 .pill.ok { background-color: rgba(45, 212, 160, 0.14); color: #2dd4a0; }
 .pill.warn { background-color: rgba(245, 158, 11, 0.15); color: #f59e0b; }
 .pill.crit { background-color: rgba(244, 63, 94, 0.16); color: #f43f5e; }
 .pill.muted { background-color: #1b1f27; color: #768092; }
 .warn-card { border-color: rgba(245, 158, 11, 0.4); background-color: rgba(245, 158, 11, 0.06); }
 .warn-txt { font-size: 12px; color: #f59e0b; margin-top: 4px; }
-.ok-txt { font-size: 11px; color: #2dd4a0; margin-top: 3px; }
+.ok-txt { font-size: 12px; color: #2dd4a0; margin-top: 3px; }
 .win-row { margin-top: 10px; }
 .win-k { font-size: 12px; color: #c5ccd8; }
 .win-v { font-size: 12px; color: #2bc4d8; font-weight: 700; }
-.win-meta { font-size: 11px; color: #768092; margin-top: 3px; }
+.win-meta { font-size: 12px; color: #768092; margin-top: 3px; }
 .bar-bg { height: 5px; background-color: #0d0f12; border-radius: 3px; margin-top: 5px; overflow: hidden; }
 .bar-fg { height: 5px; border-radius: 3px; }
 .bar-fg.ok { background-color: #2dd4a0; }
@@ -371,10 +383,26 @@ function goPair() {
 .tbl-row:last-child { border-bottom-width: 0; }
 .tbl-name { font-size: 12px; color: #f1f4f8; flex: 1; margin-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tbl-val { font-size: 12px; color: #768092; flex-shrink: 0; }
-.reset-row { padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.reset-row { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.intel-filter-row { display: flex; flex-direction: row; align-items: center; margin-bottom: 8px; }
+.if-chip {
+  font-size: 12px;
+  color: #8690a2;
+  background-color: #101318;
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 999px;
+  padding: 4px 10px;
+  margin-right: 6px;
+}
+.if-chip.on {
+  background-color: rgba(43, 196, 216, 0.14);
+  border-color: rgba(43, 196, 216, 0.45);
+  color: #2bc4d8;
+  font-weight: 600;
+}
 .reset-row:last-child { border-bottom-width: 0; padding-bottom: 2px; }
 .hot-row { display: flex; flex-direction: row; align-items: flex-start; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
 .hot-row:last-child { border-bottom-width: 0; }
-.hot-rank { width: 20px; font-size: 11px; font-weight: 800; color: #2bc4d8; flex-shrink: 0; }
+.hot-rank { width: 20px; font-size: 12px; font-weight: 800; color: #2bc4d8; flex-shrink: 0; }
 .hot-title { flex: 1; font-size: 12px; color: #e4e9f2; line-height: 1.45; }
 </style>

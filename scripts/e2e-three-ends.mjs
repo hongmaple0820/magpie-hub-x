@@ -482,11 +482,35 @@ async function run() {
       await new Promise((r) => setTimeout(r, 800));
       const hasSvg = Boolean(sec.querySelector('svg'));
       const text = sec.innerText.replace(/\\s+/g, ' ').trim();
+      // Test QR lightbox open + Esc close
+      const qrThumb = sec.querySelector('.qr-thumb');
+      if (qrThumb) qrThumb.click();
+      await new Promise((r) => setTimeout(r, 150));
+      const lightboxOpened = Boolean(document.querySelector('.qr-lightbox svg'));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 100));
+      const lightboxClosed = !document.querySelector('.qr-lightbox');
+      // Test Command Palette open + filter + Esc close
+      const cmdBtn = document.querySelector('#btn-cmdk');
+      if (cmdBtn) cmdBtn.click();
+      await new Promise((r) => setTimeout(r, 150));
+      const cmdkOpened = Boolean(document.querySelector('.cmdk-modal .cmdk-item'));
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 100));
+      const cmdkClosed = !document.querySelector('#cmdk-backdrop');
+      const bodyFontPx = parseFloat(getComputedStyle(document.body).fontSize) || 0;
+      const hasEmoji = /[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(document.body.innerText);
       return {
         found: true,
         hasSvg,
         hasOtp: /OTP\\s+[A-Z0-9-]+/i.test(text),
         hasCountdown: /剩余\\s+\\d+s/.test(text),
+        lightboxOpened,
+        lightboxClosed,
+        cmdkOpened,
+        cmdkClosed,
+        bodyFontPx,
+        hasEmoji,
         scrollW: document.documentElement.scrollWidth,
         innerW: window.innerWidth,
       };
@@ -590,10 +614,18 @@ async function run() {
     // ── 5) Collab: Create Bot + Group -> Open Room -> Send Message ──
     currentStep = "h5_collab_and_room";
     await h5Tab.clickVisible(".uni-tabbar__item", "协作");
-    await sleep(700);
+    for (let i = 0; i < 20; i++) {
+      await sleep(150);
+      const ready = await h5Tab.evalJS(`document.body.innerText.includes('Bot 通讯录')`);
+      if (ready) break;
+    }
 
     await h5Tab.clickVisible(".hdr-btn", "+ Bot");
-    await sleep(250);
+    for (let i = 0; i < 20; i++) {
+      await sleep(100);
+      const hasInp = await h5Tab.evalJS(`Array.from(document.querySelectorAll('input')).some((i) => (i.placeholder || '').includes('ClaudeArch'))`);
+      if (hasInp) break;
+    }
     await h5Tab.evalJS(`(() => {
       const setInput = (el, val) => {
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -604,10 +636,18 @@ async function run() {
       if (inp) setInput(inp, 'ClaudeE2E');
     })()`);
     await h5Tab.clickVisible(".submit-btn", "保存 Bot");
-    await sleep(800);
+    for (let i = 0; i < 30; i++) {
+      await sleep(200);
+      const ok = await h5Tab.evalJS(`document.body.innerText.includes('ClaudeE2E')`);
+      if (ok) break;
+    }
 
     await h5Tab.clickVisible(".hdr-btn", "+ 群组");
-    await sleep(250);
+    for (let i = 0; i < 20; i++) {
+      await sleep(100);
+      const hasInp = await h5Tab.evalJS(`Array.from(document.querySelectorAll('input')).some((i) => (i.placeholder || '').includes('群组名称'))`);
+      if (hasInp) break;
+    }
     await h5Tab.evalJS(`(() => {
       const setInput = (el, val) => {
         const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -620,13 +660,16 @@ async function run() {
       if (wsInp) setInput(wsInp, ${JSON.stringify(gitRepo)});
     })()`);
     await h5Tab.clickVisible(".submit-btn", "创建群组");
-    await sleep(800);
-
-    const collabCreated = await h5Tab.evalJS(`(() => ({
-      hasBot: document.body.innerText.includes('ClaudeE2E'),
-      hasGroup: document.body.innerText.includes('CoreTeam'),
-      scrollW: document.documentElement.scrollWidth,
-    }))()`);
+    let collabCreated = { hasBot: false, hasGroup: false, scrollW: 390 };
+    for (let i = 0; i < 30; i++) {
+      await sleep(200);
+      collabCreated = await h5Tab.evalJS(`(() => ({
+        hasBot: document.body.innerText.includes('ClaudeE2E'),
+        hasGroup: document.body.innerText.includes('CoreTeam'),
+        scrollW: document.documentElement.scrollWidth,
+      }))()`);
+      if (collabCreated.hasBot && collabCreated.hasGroup) break;
+    }
 
     await h5Tab.clickVisible(".grp-card", "CoreTeam");
     await sleep(900);
@@ -773,6 +816,12 @@ async function run() {
     assert.equal(pcSettings.hasSvg, true, "PC QR SVG missing");
     assert.equal(pcSettings.hasOtp, true, "PC OTP missing");
     assert.equal(pcSettings.hasCountdown, true, "PC OTP countdown missing");
+    assert.equal(pcSettings.lightboxOpened, true, "PC QR lightbox failed to open");
+    assert.equal(pcSettings.lightboxClosed, true, "PC QR lightbox failed to close on Esc");
+    assert.equal(pcSettings.cmdkOpened, true, "PC Command Palette failed to open");
+    assert.equal(pcSettings.cmdkClosed, true, "PC Command Palette failed to close on Esc");
+    assert.ok(pcSettings.bodyFontPx >= 14, `PC body font-size should be >= 14px, got ${pcSettings.bodyFontPx}px`);
+    assert.equal(pcSettings.hasEmoji, false, "PC settings view must contain zero emoji");
     assert.ok(pcSettings.scrollW <= pcSettings.innerW, "PC settings horizontal overflow");
     assert.equal(pcCollab.hasCollabGrid, true, "PC collab grid missing");
     assert.ok(pcCollab.scrollW <= pcCollab.innerW, "PC collab horizontal overflow");

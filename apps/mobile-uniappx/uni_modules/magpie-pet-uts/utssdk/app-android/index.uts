@@ -45,20 +45,21 @@ export function startFloatingPet(_skin: string, mood: PetMood): void {
 
   const wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
   if (overlayView != null) {
-    overlayView!.setText(mood == 'waiting' ? '🐦!' : mood == 'working' ? '🐦⚡' : '🐦')
+    overlayView!.setText(mood == 'waiting' ? '鹊!' : mood == 'working' ? '鹊·' : '鹊')
     scheduleIdleFade(overlayView!)
     return
   }
 
   // 安全围栏：App 外悬浮宠纯伴随/提示，禁止挂载任何盲批放行按钮
   const pill = new TextView(ctx)
-  pill.setText(mood == 'waiting' ? '🐦!' : '🐦')
-  pill.setTextSize(18.0.toFloat())
+  pill.setText(mood == 'waiting' ? '鹊!' : '鹊')
+  pill.setTextSize(16.0.toFloat())
+  pill.setTextColor(0xFFF1F4F8.toInt())
   pill.setGravity(Gravity.CENTER)
   const bg = new GradientDrawable()
-  bg.setColor(0xE61C1D22.toInt())
+  bg.setColor(0xEB14171D.toInt())
   bg.setCornerRadius(44.0.toFloat())
-  bg.setStroke(3, 0xFF5EA2FF.toInt())
+  bg.setStroke(3, 0xFF2BC4D8.toInt())
   pill.setBackground(bg)
 
   const layoutType = Build.VERSION.SDK_INT >= 26

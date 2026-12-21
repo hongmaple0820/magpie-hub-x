@@ -42,7 +42,7 @@ export function postApprovalNotification(item: InboxItem): void {
   }
 
   // 安全硬围栏：仅低危 (rank === 0) 可在通知栏挂「允许一次」；中高/高危 (rank >= 2) 物理剔除允许键，必须进 App 核验
-  const riskTag = item.risk.rank >= 2 ? '⛔ 高危需进 App 核验' : (item.risk.rank == 1 ? '⚠ 复核' : '⚡ 低危')
+  const riskTag = item.risk.rank >= 2 ? '[高危] 需进 App 核验' : (item.risk.rank == 1 ? '[复核]' : '[低危]')
   builder
     .setSmallIcon(ctx.getApplicationInfo().icon)
     .setContentTitle(`${riskTag} · ${item.host}`.slice(0, 36))

@@ -332,7 +332,7 @@ function onDeleteNote(id: string) {
 .row-between { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
 .card-head { margin-bottom: 8px; }
 .card-h { font-size: 14px; font-weight: 700; color: #f1f4f8; }
-.meta-num { font-size: 11px; color: #768092; }
+.meta-num { font-size: 12px; color: #768092; }
 .empty-line { padding: 6px 0; }
 .empty-txt { font-size: 12px; color: #768092; }
 .host-block { padding: 9px 10px; border-radius: 10px; background-color: #101318; border: 1px solid transparent; margin-bottom: 8px; }
@@ -343,24 +343,24 @@ function onDeleteNote(id: string) {
 .h-dot.on { background-color: #2dd4a0; }
 .host-txt { display: flex; flex-direction: column; }
 .h-name { font-size: 13px; font-weight: 700; color: #f1f4f8; }
-.h-sub { font-size: 11px; color: #768092; margin-top: 2px; }
+.h-sub { font-size: 12px; color: #768092; margin-top: 2px; }
 .host-ops { display: flex; flex-direction: row; align-items: center; }
 .pc-ctrl-bar { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.06); }
-.pc-chip { font-size: 10px; font-weight: 600; color: #c5ccd8; background-color: #14171d; border: 1px solid rgba(255,255,255,0.09); border-radius: 6px; padding: 3px 8px; margin-right: 5px; margin-bottom: 4px; }
+.pc-chip { font-size: 12px; font-weight: 600; color: #c5ccd8; background-color: #14171d; border: 1px solid rgba(255,255,255,0.09); border-radius: 6px; padding: 3px 8px; margin-right: 5px; margin-bottom: 4px; }
 .pc-chip.on { background-color: rgba(43, 196, 216, 0.16); border-color: #2bc4d8; color: #2bc4d8; font-weight: 700; }
-.op-link { font-size: 11px; font-weight: 600; color: #2bc4d8; margin-left: 10px; }
+.op-link { font-size: 12px; font-weight: 600; color: #2bc4d8; margin-left: 10px; }
 .op-link.danger { color: #f43f5e; }
 .skin-row { display: flex; flex-direction: row; flex-wrap: wrap; margin: 10px 0 6px; }
 .skin-chip { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 999px; margin-right: 6px; margin-bottom: 6px; }
 .skin-chip.on { background-color: rgba(43, 196, 216, 0.14); border-color: #2bc4d8; }
-.skin-txt { font-size: 11px; color: #768092; font-weight: 600; }
+.skin-txt { font-size: 12px; color: #768092; font-weight: 600; }
 .skin-txt.on { color: #2bc4d8; font-weight: 700; }
 .setting-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
 .setting-row.last { border-bottom-width: 0; padding-bottom: 2px; }
 .sk { font-size: 13px; color: #e4e9f2; }
 .sv { font-size: 12px; font-weight: 600; color: #2bc4d8; }
 .chat-row { display: flex; flex-direction: row; align-items: flex-start; margin-bottom: 7px; }
-.chat-role { font-size: 11px; font-weight: 700; color: #2bc4d8; width: 32px; flex-shrink: 0; }
+.chat-role { font-size: 12px; font-weight: 700; color: #2bc4d8; width: 32px; flex-shrink: 0; }
 .chat-role.user { color: #768092; }
 .chat-txt { flex: 1; font-size: 12px; color: #e4e9f2; line-height: 1.45; }
 .inp-row { display: flex; flex-direction: row; align-items: center; margin-top: 6px; }

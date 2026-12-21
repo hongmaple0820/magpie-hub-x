@@ -96,9 +96,7 @@ function onTap() {
   align-items: center;
 }
 .brand-pip {
-  width: 18px;
-  height: 18px;
-  border-radius: 9px;
+  width: 22px; height: 22px; border-radius: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -106,7 +104,7 @@ function onTap() {
 }
 .pip-glyph {
   color: #ffffff;
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 800;
 }
 .island-txt {
@@ -129,7 +127,7 @@ function onTap() {
   background-color: rgba(45, 212, 160, 0.14);
   border-radius: 999px;
   padding: 2px 7px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   margin-left: 4px;
 }
@@ -138,7 +136,7 @@ function onTap() {
   background-color: rgba(245, 158, 11, 0.16);
   border-radius: 999px;
   padding: 2px 7px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   margin-left: 4px;
 }

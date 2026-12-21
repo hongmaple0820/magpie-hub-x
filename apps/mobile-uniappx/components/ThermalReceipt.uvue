@@ -81,7 +81,7 @@ const trackLabel = computed(() => {
 }
 .receipt-code {
   font-family: ui-monospace, "SF Mono", Consolas, monospace;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 1.4px;
   color: #0e6e7d;
@@ -94,7 +94,7 @@ const trackLabel = computed(() => {
 }
 .receipt-status {
   font-family: ui-monospace, "SF Mono", Consolas, monospace;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   color: #0e6e7d;
   border: 1px solid rgba(14, 110, 125, 0.35);
@@ -135,7 +135,7 @@ const trackLabel = computed(() => {
 }
 .receipt-foot {
   font-family: ui-monospace, "SF Mono", Consolas, monospace;
-  font-size: 10px;
+  font-size: 12px;
   color: #666158;
 }
 </style>

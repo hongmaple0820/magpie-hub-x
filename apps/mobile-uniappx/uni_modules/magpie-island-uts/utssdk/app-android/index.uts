@@ -30,8 +30,8 @@ export function updateDynamicIsland(state: IslandState): void {
   }
 
   const title = state.pendingCount > 0
-    ? `⏳ ${state.pendingCount} 项待批 · ${state.runningCount} 运行`
-    : `🐦 ${state.runningCount} 个 Agent 工作中`
+    ? `待批 ${state.pendingCount} · 运行 ${state.runningCount}`
+    : `鹊枢 · ${state.runningCount} 个 Agent 工作中`
 
   const builder = Build.VERSION.SDK_INT >= 26
     ? new Notification.Builder(ctx, CHANNEL_ID)

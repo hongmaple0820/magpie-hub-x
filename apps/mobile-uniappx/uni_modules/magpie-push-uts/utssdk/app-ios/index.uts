@@ -20,7 +20,7 @@ export function postApprovalNotification(item: InboxItem): void {
   if (item.id == '') return
   ensureCategories()
   const content = UNMutableNotificationContent()
-  content.title = item.risk.rank >= 2 ? `⛔ 高危审批 · ${item.host}` : `⚡ ${item.host} 需要确认`
+  content.title = item.risk.rank >= 2 ? `[高危] 审批 · ${item.host}` : `[待批] ${item.host}`
   content.body = String(item.reason.prefix(120))
   content.categoryIdentifier = item.risk.rank == 0 ? 'MAGPIE_ASK_LOW' : 'MAGPIE_ASK_HIGH'
   content.userInfo = ['askRef': item.ref, 'rank': item.risk.rank]

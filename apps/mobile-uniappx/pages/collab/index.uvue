@@ -307,19 +307,19 @@ function openGroup(g: GroupWorkspace) {
 .hdr { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 16px 6px; }
 .hdr-title { font-size: 19px; font-weight: 800; color: #f1f4f8; letter-spacing: -0.3px; }
 .hdr-acts, .row-acts, .row-left { display: flex; flex-direction: row; align-items: center; }
-.hdr-btn { height: 28px; line-height: 28px; background-color: #2bc4d8; color: #061317; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 0 11px; margin-left: 5px; }
+.hdr-btn { height: 28px; line-height: 28px; background-color: #2bc4d8; color: #061317; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 0 11px; margin-left: 5px; }
 .hdr-btn.sec { background-color: #1b1f27; color: #f1f4f8; border: 1px solid rgba(255,255,255,0.09); }
 .body { flex: 1; padding: 2px 16px 18px; }
 .form-card { border-color: rgba(43, 196, 216, 0.28); }
 .form-title { font-size: 14px; font-weight: 700; color: #f1f4f8; margin-bottom: 10px; }
 .sec-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin: 12px 2px 8px; }
 .sec { font-size: 12px; font-weight: 700; color: #768092; }
-.sec-num { font-size: 11px; color: #768092; }
+.sec-num { font-size: 12px; color: #768092; }
 .inp { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.09); color: #f1f4f8; border-radius: 9px; padding: 9px 10px; font-size: 13px; margin-bottom: 8px; }
 .eng-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
 .eng-pill { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.08); padding: 5px 11px; border-radius: 999px; margin-right: 6px; margin-bottom: 6px; }
 .eng-pill.on { background-color: rgba(43, 196, 216, 0.16); border-color: #2bc4d8; }
-.eng-txt { font-size: 11px; color: #768092; font-weight: 600; }
+.eng-txt { font-size: 12px; color: #768092; font-weight: 600; }
 .eng-txt.on { color: #2bc4d8; font-weight: 700; }
 .submit-btn { width: 100%; height: 38px; line-height: 38px; background-color: #2bc4d8; color: #061317; font-size: 13px; font-weight: 700; border-radius: 9px; margin-top: 2px; }
 .empty-card { display: flex; flex-direction: row; align-items: center; justify-content: space-between; padding: 14px; }
@@ -327,13 +327,13 @@ function openGroup(g: GroupWorkspace) {
 .empty-btn { height: 30px; line-height: 30px; background-color: #1b1f27; border: 1px solid rgba(255,255,255,0.1); color: #f1f4f8; font-size: 12px; font-weight: 600; border-radius: 8px; padding: 0 12px; }
 .row-top { display: flex; flex-direction: row; justify-content: space-between; align-items: center; }
 .grp-name, .bot-name { font-size: 15px; font-weight: 700; color: #f1f4f8; }
-.host-tag { font-size: 10px; color: #768092; background-color: #101318; border: 1px solid rgba(255,255,255,0.08); border-radius: 999px; padding: 1px 6px; margin-left: 6px; }
+.host-tag { font-size: 12px; color: #768092; background-color: #101318; border: 1px solid rgba(255,255,255,0.08); border-radius: 999px; padding: 1px 6px; margin-left: 6px; }
 .grp-path, .bot-meta { font-size: 12px; color: #768092; margin-top: 5px; word-break: break-all; }
 .bot-card { border-left-width: 3px; border-left-style: solid; }
 .bot-plat { border-width: 1px; border-style: solid; border-radius: 999px; padding: 2px 8px; }
-.bot-eng { font-size: 10px; font-weight: 700; }
-.dm-link { font-size: 11px; font-weight: 600; color: #2bc4d8; margin-left: 9px; }
-.del-link { font-size: 11px; color: #f43f5e; margin-left: 9px; }
-.pill-ok { font-size: 11px; color: #2dd4a0; font-weight: 600; }
-.pill-warn { font-size: 11px; color: #f59e0b; background-color: rgba(245,158,11,0.16); padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+.bot-eng { font-size: 12px; font-weight: 700; }
+.dm-link { font-size: 12px; font-weight: 600; color: #2bc4d8; margin-left: 9px; }
+.del-link { font-size: 12px; color: #f43f5e; margin-left: 9px; }
+.pill-ok { font-size: 12px; color: #2dd4a0; font-weight: 600; }
+.pill-warn { font-size: 12px; color: #f59e0b; background-color: rgba(245,158,11,0.16); padding: 2px 8px; border-radius: 999px; font-weight: 700; }
 </style>

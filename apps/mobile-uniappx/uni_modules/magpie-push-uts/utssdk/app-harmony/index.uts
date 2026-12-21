@@ -13,7 +13,7 @@ export function postApprovalNotification(item: InboxItem): void {
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
         normal: {
-          title: isHigh ? `⛔ 高危需核验 · ${item.host}` : `⚡ ${item.host} 待确认`,
+          title: isHigh ? `[高危] 需核验 · ${item.host}` : `[待批] ${item.host}`,
           text: item.reason.slice(0, 80),
         },
       },
