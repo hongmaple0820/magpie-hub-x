@@ -36,9 +36,16 @@ const MIME = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function resolveBrowserBinary() {
-  const candidates = [
-    process.env.MAGPIE_E2E_BROWSER,
+function resolveBrowserCandidates() {
+  const linuxCandidates = [
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/microsoft-edge",
+    "/usr/bin/microsoft-edge-stable",
+  ];
+  const desktopCandidates = [
     "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
     "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
     "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
@@ -47,19 +54,124 @@ function resolveBrowserBinary() {
       : null,
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/usr/bin/microsoft-edge",
-    "/usr/bin/microsoft-edge-stable",
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
+  ];
+  const raw = [
+    process.env.MAGPIE_E2E_BROWSER,
+    ...(process.platform === "linux" ? linuxCandidates : [...desktopCandidates, ...linuxCandidates]),
   ].filter(Boolean);
 
-  for (const bin of candidates) {
-    if (fs.existsSync(bin)) return bin;
+  const seen = new Set();
+  const found = [];
+  for (const bin of raw) {
+    if (!fs.existsSync(bin)) continue;
+    let key = bin;
+    try {
+      key = fs.realpathSync(bin);
+    } catch {}
+    if (seen.has(key)) continue;
+    seen.add(key);
+    found.push(bin);
   }
+  if (found.length === 0) {
+    throw new Error(
+      "未找到可用的 Edge/Chrome 浏览器，请安装 Microsoft Edge / Chrome 或通过 MAGPIE_E2E_BROWSER 指定可执行文件路径。",
+    );
+  }
+  return found;
+}
+
+async function launchHeadlessBrowser(candidates, baseProfileDir) {
+  const attempts = [];
+  const waitMs = process.platform === "linux" || process.env.CI === "true" ? 20_000 : 12_000;
+
+  for (let idx = 0; idx < candidates.length; idx++) {
+    const browserBin = candidates[idx];
+    const debugPort = await getFreePort();
+    const profileDir = path.join(baseProfileDir, `profile-${idx}`);
+    fs.mkdirSync(profileDir, { recursive: true });
+
+    const browserArgs = [
+      "--headless=new",
+      `--remote-debugging-address=${HOST}`,
+      `--remote-debugging-port=${debugPort}`,
+      `--user-data-dir=${profileDir}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-gpu",
+      "--disable-gpu-vsync",
+      "--disable-software-rasterizer",
+      "--disable-extensions",
+      "--disable-sync",
+      "--disable-breakpad",
+      "--disable-crash-reporter",
+      "--metrics-recording-only",
+      "--password-store=basic",
+      "--use-mock-keychain",
+      "--disable-ipc-flooding-protection",
+      "--disable-background-timer-throttling",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
+      "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling",
+      "--mute-audio",
+      "--no-proxy-server",
+      "--window-size=1280,800",
+    ];
+    if (process.platform === "linux" || process.env.CI === "true") {
+      browserArgs.push("--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage");
+    }
+    browserArgs.push("about:blank");
+
+    let outputTail = "";
+    const appendLog = (chunk) => {
+      outputTail = (outputTail + String(chunk)).slice(-2000);
+    };
+    let exitInfo = null;
+    let spawnErr = null;
+    const browserProc = spawn(browserBin, browserArgs, { stdio: ["ignore", "pipe", "pipe"] });
+    browserProc.stdout?.on("data", appendLog);
+    browserProc.stderr?.on("data", appendLog);
+    browserProc.on("error", (err) => {
+      spawnErr = err;
+    });
+    browserProc.on("exit", (code, signal) => {
+      exitInfo = { code, signal };
+    });
+
+    const deadline = Date.now() + waitMs;
+    let browserVersion = null;
+    while (Date.now() < deadline) {
+      if (spawnErr || exitInfo) break;
+      try {
+        const res = await fetch(`${PROTO}${HOST}:${debugPort}/json/version`, {
+          signal: AbortSignal.timeout(1500),
+        });
+        if (res.ok) {
+          const v = await res.json();
+          browserVersion = v.Browser || "Headless Browser";
+          break;
+        }
+      } catch {}
+      await sleep(200);
+    }
+
+    if (browserVersion) {
+      return { browserBin, browserProc, debugPort, browserVersion };
+    }
+
+    try {
+      browserProc.kill("SIGKILL");
+    } catch {}
+    attempts.push({
+      browserBin,
+      debugPort,
+      spawnErr: spawnErr ? String(spawnErr.message || spawnErr) : null,
+      exitInfo,
+      stderr: outputTail.replace(/\s+/g, " ").trim().slice(-400),
+    });
+  }
+
   throw new Error(
-    "未找到可用的 Edge/Chrome 浏览器，请安装 Microsoft Edge / Chrome 或通过 MAGPIE_E2E_BROWSER 指定可执行文件路径。",
+    `Headless browser CDP failed to become ready across ${attempts.length} candidate(s): ${JSON.stringify(attempts)}`,
   );
 }
 
@@ -344,7 +456,7 @@ async function run() {
     throw new Error(`未找到 magpie-hud lib 目录 (${HUD_LIB})，可通过 MAGPIE_PLUGIN_PACK_DIR 指定`);
   }
 
-  const browserBin = resolveBrowserBinary();
+  const browserCandidates = resolveBrowserCandidates();
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "magpie-3end-e2e-"));
   const fakeHome = path.join(tmpRoot, "home");
   const hubDir = path.join(tmpRoot, "hubd");
@@ -421,53 +533,18 @@ async function run() {
   const pageSvc = createPageService({ port: 0, engine: null });
   const pcPort = await pageSvc.start();
   const h5Srv = await startStaticH5(H5_DIST);
-  const debugPort = await getFreePort();
 
-  const browserArgs = [
-    "--headless=new",
-    `--remote-debugging-port=${debugPort}`,
-    `--user-data-dir=${profileDir}`,
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-gpu",
-    "--disable-gpu-vsync",
-    "--disable-ipc-flooding-protection",
-    "--disable-background-timer-throttling",
-    "--disable-backgrounding-occluded-windows",
-    "--disable-renderer-backgrounding",
-    "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling",
-    "--mute-audio",
-    "--no-proxy-server",
-    "--window-size=1280,800",
-  ];
-  if (process.platform === "linux" || process.env.CI === "true") {
-    browserArgs.push("--no-sandbox", "--disable-dev-shm-usage");
-  }
-  browserArgs.push("about:blank");
-
-  const browserProc = spawn(browserBin, browserArgs, { stdio: "ignore" });
-
+  let browserProc = null;
+  let debugPort = 0;
+  let browserVersion = null;
   let pcTab = null;
   let h5Tab = null;
   let currentStep = "browser_ready";
   try {
-    let browserVersion = null;
-    for (let i = 0; i < 50; i++) {
-      try {
-        const res = await fetch(`${PROTO}${HOST}:${debugPort}/json/version`, {
-          signal: AbortSignal.timeout(1500),
-        });
-        if (res.ok) {
-          const v = await res.json();
-          browserVersion = v.Browser || "Headless Browser";
-          break;
-        }
-      } catch {}
-      await sleep(200);
-    }
-    if (!browserVersion) {
-      throw new Error(`Headless browser CDP port ${debugPort} failed to become ready within 10s`);
-    }
+    const launched = await launchHeadlessBrowser(browserCandidates, profileDir);
+    browserProc = launched.browserProc;
+    debugPort = launched.debugPort;
+    browserVersion = launched.browserVersion;
 
     // ── 1) PC WebApp (1280x800): Settings Remote Card + Collab Center ──
     currentStep = "pc_settings_remote_card";
@@ -953,7 +1030,7 @@ async function run() {
     if (pcTab) pcTab.cdp.close();
     if (h5Tab) h5Tab.cdp.close();
     try {
-      browserProc.kill("SIGKILL");
+      browserProc?.kill("SIGKILL");
     } catch {}
     try {
       h5Srv.server.closeAllConnections?.();
