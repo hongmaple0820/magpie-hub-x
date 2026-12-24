@@ -27,19 +27,19 @@ jobs:
       MAGPIE_HUD_LIB_DIR: ${{ github.workspace }}/magpie-plugin-pack/plugins/magpie-hud/lib
     steps:
       - name: Checkout magpie-hub-x
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: magpie-hub-x
 
       - name: Checkout sibling magpie-plugin-pack (magpie-hud runtime)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: hongmaple0820/magpie-plugin-pack
           path: magpie-plugin-pack
           token: ${{ secrets.MAGPIE_PLUGIN_PACK_TOKEN || github.token }}
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -70,19 +70,19 @@ jobs:
       MAGPIE_HUD_LIB_DIR: ${{ github.workspace }}/magpie-plugin-pack/plugins/magpie-hud/lib
     steps:
       - name: Checkout magpie-hub-x
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: magpie-hub-x
 
       - name: Checkout sibling magpie-plugin-pack (magpie-hud PC webapp + lib)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: hongmaple0820/magpie-plugin-pack
           path: magpie-plugin-pack
           token: ${{ secrets.MAGPIE_PLUGIN_PACK_TOKEN || github.token }}
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -98,6 +98,18 @@ jobs:
         working-directory: magpie-hub-x/apps/mobile-uniappx
         run: npm ci
 
+      - name: Install @dcloudio/uts Linux native binding (workaround upstream libc=gnu metadata)
+        if: runner.os == 'Linux'
+        working-directory: magpie-hub-x/apps/mobile-uniappx
+        run: |
+          if [ ! -d node_modules/@dcloudio/uts-linux-x64-gnu ]; then
+            UTS_VER=$(node -p "require('./node_modules/@dcloudio/uts/package.json').optionalDependencies['@dcloudio/uts-linux-x64-gnu']")
+            TGZ=$(npm pack "@dcloudio/uts-linux-x64-gnu@${UTS_VER}" --silent)
+            mkdir -p node_modules/@dcloudio/uts-linux-x64-gnu
+            tar -xzf "${TGZ}" -C node_modules/@dcloudio/uts-linux-x64-gnu --strip-components=1
+            rm -f "${TGZ}"
+          fi
+
       - name: Mobile TypeScript typecheck
         working-directory: magpie-hub-x
         run: npm run mobile:typecheck
@@ -112,7 +124,7 @@ jobs:
 
       - name: Upload H5 build artifact
         if: matrix.os == 'ubuntu-latest'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mobile-h5-dist
           path: magpie-hub-x/apps/mobile-uniappx/dist/build/h5
