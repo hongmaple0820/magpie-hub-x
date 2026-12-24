@@ -1,0 +1,300 @@
+# 鹊枢 X (Magpie Hub X) 跨平台自动构建与发版工作流：
+#   - 触发方式：推送 v* 标签自动构建并发布/更新 GitHub Release；或通过 workflow_dispatch 手动构建/补传到指定标签
+#   - magpie-hubd 单文件二进制（零 Node 依赖，Bun 静态打包 magpie-hud 核心引擎）：
+#       * Windows x64      : magpie-hubd-<ver>-win32-x64.zip (内含 magpie-hubd.exe)
+#       * macOS arm64/x64  : magpie-hubd-<ver>-darwin-arm64.tar.gz / darwin-x64.tar.gz
+#       * Linux x64/arm64  : magpie-hubd-<ver>-linux-x64.tar.gz / linux-arm64.tar.gz
+#   - 移动端产物压缩包：
+#       * H5 静态包        : magpie-hub-x-h5-<ver>.zip
+#       * 微信小程序产物包 : magpie-hub-x-mp-weixin-<ver>.zip
+#   - 统一校验清单         : SHA256SUMS.txt
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing v* tag to publish/backfill assets (leave empty for build-only)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-hubd:
+    name: Build magpie-hubd (${{ matrix.label }})
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x64
+            os: windows-latest
+            primary_target: bun-windows-x64
+            primary_platform: win32-x64
+            primary_bin: magpie-hubd.exe
+            extra_target: ""
+            extra_platform: ""
+            extra_bin: ""
+            archive_ext: zip
+            artifact: hubd-win32-x64
+          - label: macos-arm64-x64
+            os: macos-15
+            primary_target: bun-darwin-arm64
+            primary_platform: darwin-arm64
+            primary_bin: magpie-hubd
+            extra_target: bun-darwin-x64
+            extra_platform: darwin-x64
+            extra_bin: magpie-hubd
+            archive_ext: tar.gz
+            artifact: hubd-darwin
+          - label: linux-x64-arm64
+            os: ubuntu-latest
+            primary_target: bun-linux-x64
+            primary_platform: linux-x64
+            primary_bin: magpie-hubd
+            extra_target: bun-linux-arm64
+            extra_platform: linux-arm64
+            extra_bin: magpie-hubd
+            archive_ext: tar.gz
+            artifact: hubd-linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout magpie-hub-x
+        uses: actions/checkout@v7
+        with:
+          path: magpie-hub-x
+          ref: ${{ inputs.release_tag || '' }}
+
+      - name: Checkout sibling magpie-plugin-pack (magpie-hud engine)
+        uses: actions/checkout@v7
+        with:
+          repository: hongmaple0820/magpie-plugin-pack
+          path: magpie-plugin-pack
+          token: ${{ secrets.MAGPIE_PLUGIN_PACK_TOKEN || github.token }}
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: magpie-plugin-pack/package-lock.json
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install magpie-plugin-pack runtime dependencies
+        working-directory: magpie-plugin-pack
+        run: npm ci --ignore-scripts
+
+      - name: Resolve release version
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            VER="${INPUT_TAG#v}"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            VER="${REF_NAME#v}"
+          else
+            VER=$(node -p "require('./magpie-hub-x/package.json').version")
+          fi
+          echo "RELEASE_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "Resolved RELEASE_VERSION=$VER"
+
+      - name: Compile and smoke-test primary magpie-hubd binary
+        shell: bash
+        working-directory: magpie-hub-x
+        run: |
+          mkdir -p dist-release/primary dist-release/archives
+          OUT_BIN="dist-release/primary/${{ matrix.primary_bin }}"
+          bun build services/magpie-hubd/src/cli-standalone.mjs \
+            --compile \
+            --target="${{ matrix.primary_target }}" \
+            --outfile "$OUT_BIN"
+          chmod +x "$OUT_BIN" || true
+          PROBE_OUT=$("$OUT_BIN" probe)
+          echo "$PROBE_OUT"
+          echo "$PROBE_OUT" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); if (!d.ok) process.exit(1);"
+          if [ "${{ matrix.archive_ext }}" = "zip" ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path 'dist-release/primary/${{ matrix.primary_bin }}' -DestinationPath 'dist-release/archives/magpie-hubd-${RELEASE_VERSION}-${{ matrix.primary_platform }}.zip' -Force"
+          else
+            tar -czf "dist-release/archives/magpie-hubd-${RELEASE_VERSION}-${{ matrix.primary_platform }}.tar.gz" -C dist-release/primary "${{ matrix.primary_bin }}"
+          fi
+
+      - name: Compile secondary architecture magpie-hubd binary
+        if: matrix.extra_target != ''
+        shell: bash
+        working-directory: magpie-hub-x
+        run: |
+          mkdir -p dist-release/extra dist-release/archives
+          OUT_BIN="dist-release/extra/${{ matrix.extra_bin }}"
+          bun build services/magpie-hubd/src/cli-standalone.mjs \
+            --compile \
+            --target="${{ matrix.extra_target }}" \
+            --outfile "$OUT_BIN"
+          chmod +x "$OUT_BIN" || true
+          tar -czf "dist-release/archives/magpie-hubd-${RELEASE_VERSION}-${{ matrix.extra_platform }}.tar.gz" -C dist-release/extra "${{ matrix.extra_bin }}"
+
+      - name: Inspect staged archives
+        shell: bash
+        working-directory: magpie-hub-x
+        run: ls -lh dist-release/archives
+
+      - name: Upload magpie-hubd release archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: magpie-hub-x/dist-release/archives/*
+          if-no-files-found: error
+
+  build-mobile:
+    name: Build Mobile H5 & MP-WEIXIN Bundles
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    env:
+      MAGPIE_PLUGIN_PACK_DIR: ${{ github.workspace }}/magpie-plugin-pack
+      MAGPIE_HUD_LIB_DIR: ${{ github.workspace }}/magpie-plugin-pack/plugins/magpie-hud/lib
+    steps:
+      - name: Checkout magpie-hub-x
+        uses: actions/checkout@v7
+        with:
+          path: magpie-hub-x
+          ref: ${{ inputs.release_tag || '' }}
+
+      - name: Checkout sibling magpie-plugin-pack (magpie-hud runtime)
+        uses: actions/checkout@v7
+        with:
+          repository: hongmaple0820/magpie-plugin-pack
+          path: magpie-plugin-pack
+          token: ${{ secrets.MAGPIE_PLUGIN_PACK_TOKEN || github.token }}
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            magpie-plugin-pack/package-lock.json
+            magpie-hub-x/apps/mobile-uniappx/package-lock.json
+
+      - name: Install magpie-plugin-pack runtime dependencies
+        working-directory: magpie-plugin-pack
+        run: npm ci --ignore-scripts
+
+      - name: Install mobile-uniappx dependencies
+        working-directory: magpie-hub-x/apps/mobile-uniappx
+        run: npm ci
+
+      - name: Install @dcloudio/uts Linux native binding (workaround upstream libc=gnu metadata)
+        working-directory: magpie-hub-x/apps/mobile-uniappx
+        run: |
+          if [ ! -d node_modules/@dcloudio/uts-linux-x64-gnu ]; then
+            UTS_VER=$(node -p "require('./node_modules/@dcloudio/uts/package.json').optionalDependencies['@dcloudio/uts-linux-x64-gnu']")
+            TGZ=$(npm pack "@dcloudio/uts-linux-x64-gnu@${UTS_VER}" --silent)
+            mkdir -p node_modules/@dcloudio/uts-linux-x64-gnu
+            tar -xzf "${TGZ}" -C node_modules/@dcloudio/uts-linux-x64-gnu --strip-components=1
+            rm -f "${TGZ}"
+          fi
+
+      - name: Resolve release version
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            VER="${INPUT_TAG#v}"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            VER="${REF_NAME#v}"
+          else
+            VER=$(node -p "require('./magpie-hub-x/package.json').version")
+          fi
+          echo "RELEASE_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "Resolved RELEASE_VERSION=$VER"
+
+      - name: Run core tests, mobile contract & typecheck gate
+        working-directory: magpie-hub-x
+        run: |
+          npm test
+          npm run check:mobile
+          npm run mobile:typecheck
+
+      - name: Build Mobile H5 bundle
+        working-directory: magpie-hub-x
+        run: npm run mobile:build:h5
+
+      - name: Build WeChat Mini Program (mp-weixin) bundle
+        working-directory: magpie-hub-x/apps/mobile-uniappx
+        run: npm run build:mp-weixin
+
+      - name: Package H5 and MP-WEIXIN zip archives
+        working-directory: magpie-hub-x
+        run: |
+          test -f apps/mobile-uniappx/dist/build/h5/index.html
+          test -f apps/mobile-uniappx/dist/build/mp-weixin/project.config.json
+          mkdir -p dist-release/mobile
+          (cd apps/mobile-uniappx/dist/build/h5 && zip -rq "$GITHUB_WORKSPACE/magpie-hub-x/dist-release/mobile/magpie-hub-x-h5-${RELEASE_VERSION}.zip" .)
+          (cd apps/mobile-uniappx/dist/build/mp-weixin && zip -rq "$GITHUB_WORKSPACE/magpie-hub-x/dist-release/mobile/magpie-hub-x-mp-weixin-${RELEASE_VERSION}.zip" .)
+          ls -lh dist-release/mobile
+
+      - name: Upload mobile zip archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: mobile-bundles
+          path: magpie-hub-x/dist-release/mobile/*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release Assets
+    needs: [build-hubd, build-mobile]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: raw-artifacts
+
+      - name: Stage assets and generate SHA256SUMS.txt
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          RELEASE_TAG="${INPUT_TAG:-$REF_NAME}"
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          mkdir -p release-assets
+          find raw-artifacts -type f ! -name 'SHA256SUMS.txt' -exec cp {} release-assets/ \;
+          (cd release-assets && LC_ALL=C sha256sum $(ls -1 | sort) > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+          ls -lh release-assets
+
+      - name: Upload assets to GitHub Release (create if missing)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; uploading assets with --clobber..."
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+          else
+            echo "Creating GitHub Release $RELEASE_TAG..."
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --title "$RELEASE_TAG" \
+              --generate-notes \
+              --verify-tag
+          fi
