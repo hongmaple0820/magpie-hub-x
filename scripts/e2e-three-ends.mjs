@@ -475,8 +475,32 @@ async function run() {
     await pcTab.navigateAndWait(`${PROTO}${HOST}:${pcPort}/app.html?tab=settings`, 1200);
 
     const pcSettings = await pcTab.evalJS(`(async () => {
-      const sec = document.querySelector('#sec-remote');
-      if (!sec) return { found: false };
+      // Handle optional >=5s #boot-splash overlay cleanly (skip immediately for automation)
+      const bootSplashSeen = Boolean(document.querySelector('#boot-splash'));
+      let bootSplashSkipped = !bootSplashSeen;
+      if (bootSplashSeen) {
+        const triggerSkip = () => {
+          const skipBtn = document.querySelector('#boot-skip');
+          if (skipBtn) skipBtn.click();
+          else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        };
+        triggerSkip();
+        for (let i = 0; i < 40; i++) {
+          if (!document.querySelector('#boot-splash')) {
+            bootSplashSkipped = true;
+            break;
+          }
+          if (i === 6 || i === 15) triggerSkip();
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      }
+      let sec = null;
+      for (let i = 0; i < 20; i++) {
+        sec = document.querySelector('#sec-remote');
+        if (sec) break;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      if (!sec) return { found: false, bootSplashSeen, bootSplashSkipped };
       const btn = Array.from(sec.querySelectorAll('button')).find((b) => b.textContent.includes('生成配对码'));
       if (btn) btn.click();
       await new Promise((r) => setTimeout(r, 800));
@@ -502,6 +526,8 @@ async function run() {
       const hasEmoji = /[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/u.test(document.body.innerText);
       return {
         found: true,
+        bootSplashSeen,
+        bootSplashSkipped,
         hasSvg,
         hasOtp: /OTP\\s+[A-Z0-9-]+/i.test(text),
         hasCountdown: /剩余\\s+\\d+s/.test(text),
@@ -517,14 +543,18 @@ async function run() {
     })()`);
 
     currentStep = "pc_collab_view";
-    await pcTab.navigateAndWait(`${PROTO}${HOST}:${pcPort}/app.html?tab=collab`, 400);
+    await pcTab.navigateAndWait(`${PROTO}${HOST}:${pcPort}/app.html?tab=collab&anim=0`, 400);
     let pcCollab = { scrollW: 0, innerW: 1280, hasCollabGrid: false };
     for (let i = 0; i < 30; i++) {
-      pcCollab = await pcTab.evalJS(`(() => ({
-        scrollW: document.documentElement.scrollWidth,
-        innerW: window.innerWidth,
-        hasCollabGrid: Boolean(document.querySelector('.collab-grid')),
-      }))()`);
+      pcCollab = await pcTab.evalJS(`(() => {
+        const skipBtn = document.querySelector('#boot-skip');
+        if (skipBtn && document.querySelector('#boot-splash')) skipBtn.click();
+        return {
+          scrollW: document.documentElement.scrollWidth,
+          innerW: window.innerWidth,
+          hasCollabGrid: !document.querySelector('#boot-splash') && Boolean(document.querySelector('.collab-grid')),
+        };
+      })()`);
       if (pcCollab.hasCollabGrid) break;
       await sleep(250);
     }
@@ -672,7 +702,14 @@ async function run() {
     }
 
     await h5Tab.clickVisible(".grp-card", "CoreTeam");
-    await sleep(900);
+    for (let i = 0; i < 30; i++) {
+      await sleep(200);
+      const roomReady = await h5Tab.evalJS(
+        `location.hash.includes('/pages/collab/room') && Array.from(document.querySelectorAll('input')).some((el) => (el.placeholder || '').includes('输入消息'))`,
+      );
+      if (roomReady) break;
+      if (i === 5) await h5Tab.clickVisible(".grp-card", "CoreTeam");
+    }
 
     await h5Tab.evalJS(`(() => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -697,17 +734,41 @@ async function run() {
 
     // ── 6) Workspace: File Tree -> Checkpoint Create -> Mutate Disk -> UI Restore ──
     currentStep = "h5_workspace_checkpoint_restore";
-    await h5Tab.clickVisible(".sm-btn", "工作区");
-    await sleep(900);
-
-    const wsFiles = await h5Tab.evalJS(`(() => ({
-      hasFileTag: document.body.innerText.includes('FILE') && document.body.innerText.includes('app.js'),
-      hasEmoji: /[📁📄]/.test(document.body.innerText),
-      scrollW: document.documentElement.scrollWidth,
-    }))()`);
+    const clickedWorkspace = Boolean(await h5Tab.clickVisible(".sm-btn", "工作区"));
+    let wsFiles = {
+      clickedWorkspace,
+      hash: "",
+      hasFileTag: false,
+      hasEmoji: false,
+      scrollW: 390,
+      textSnippet: "",
+    };
+    for (let i = 0; i < 35; i++) {
+      await sleep(200);
+      wsFiles = await h5Tab.evalJS(`(() => {
+        const txt = document.body.innerText || '';
+        return {
+          clickedWorkspace: ${JSON.stringify(clickedWorkspace)},
+          hash: location.hash,
+          hasFileTag: location.hash.includes('/pages/workspace/index') && txt.includes('FILE') && txt.includes('app.js'),
+          hasEmoji: /[📁📄]/.test(txt),
+          scrollW: document.documentElement.scrollWidth,
+          textSnippet: txt.replace(/\\s+/g, ' ').trim().slice(0, 240),
+        };
+      })()`);
+      if (wsFiles.hasFileTag) break;
+      if ((i === 4 || i === 12) && !wsFiles.hash.includes("/pages/workspace/index")) {
+        await h5Tab.clickVisible(".sm-btn", "工作区");
+      }
+    }
 
     await h5Tab.clickVisible(".seg", "检查点");
-    await sleep(400);
+    for (let i = 0; i < 20; i++) {
+      await sleep(150);
+      const cpTabReady = await h5Tab.evalJS(`document.body.innerText.includes('创建隐藏检查点')`);
+      if (cpTabReady) break;
+      if (i === 5) await h5Tab.clickVisible(".seg", "检查点");
+    }
     await h5Tab.clickVisible(".sm-btn", "创建隐藏检查点");
     let cpCreated = false;
     for (let i = 0; i < 25; i++) {
@@ -812,6 +873,7 @@ async function run() {
 
     // Strict assertions
     assert.ok(hotSnapshotMs < 100, `Hot snapshot should be < 100ms, got ${hotSnapshotMs}ms`);
+    assert.equal(pcSettings.bootSplashSkipped, true, "PC #boot-splash failed to dismiss on skip");
     assert.equal(pcSettings.found, true, "PC #sec-remote not found");
     assert.equal(pcSettings.hasSvg, true, "PC QR SVG missing");
     assert.equal(pcSettings.hasOtp, true, "PC OTP missing");
@@ -850,7 +912,11 @@ async function run() {
     assert.equal(roomMsgOk, true, "Room message not echoed in UI");
     assert.ok(serverRoomMsgs >= 1, "Room message not persisted on server");
     assert.equal(roomScrollW, 390, "H5 room overflow");
-    assert.equal(wsFiles.hasFileTag, true, "Workspace FILE tag / app.js missing");
+    assert.equal(
+      wsFiles.hasFileTag,
+      true,
+      `Workspace FILE tag / app.js missing (hash=${wsFiles.hash}, clicked=${wsFiles.clickedWorkspace}, text=${JSON.stringify(wsFiles.textSnippet)})`,
+    );
     assert.equal(wsFiles.hasEmoji, false, "Workspace contains emoji");
     assert.equal(cpCreated, true, "Hidden checkpoint not created");
     assert.equal(Boolean(confirmedModal), true, "Checkpoint restore confirm modal not clicked");

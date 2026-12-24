@@ -30,7 +30,7 @@
     "vue": "3.4.21"
   },
   "devDependencies": {
-    "@dcloudio/types": "3.4.32",
+    "@dcloudio/types": "3.4.31",
     "@dcloudio/uni-app-uts": "3.0.0-alpha-5040120261218001",
     "@dcloudio/uni-app-vite": "3.0.0-alpha-5040120261218001",
     "@dcloudio/uni-cli-shared": "3.0.0-alpha-5040120261218001",
