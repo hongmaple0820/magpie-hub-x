@@ -1,4 +1,6 @@
 import Context from 'android.content.Context'
+import Intent from 'android.content.Intent'
+import Uri from 'android.net.Uri'
 import PixelFormat from 'android.graphics.PixelFormat'
 import Gravity from 'android.view.Gravity'
 import MotionEvent from 'android.view.MotionEvent'
@@ -12,14 +14,28 @@ import Looper from 'android.os.Looper'
 import TextView from 'android.widget.TextView'
 import { PetMood } from '../../../../utils/protocol.uts'
 
+const OVERLAY_PERMISSION_REQ_CODE: Int = 43201
+
 let overlayView: TextView | null = null
 let overlayParams: WindowManager.LayoutParams | null = null
 const mainHandler = new Handler(Looper.getMainLooper())
 let dimRunnable: Runnable | null = null
 let hideRunnable: Runnable | null = null
+let overlayPromptOpen = false
+let pendingOverlayMood: PetMood | null = null
+let overlayResultCallback: ((requestCode: Int, resultCode: Int, data?: Intent) => void) | null = null
 
 export function triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void {
   uni.vibrateShort({ type: kind })
+}
+
+function clearOverlayResultListener(): void {
+  if (overlayResultCallback != null) {
+    try {
+      UTSAndroid.offAppActivityResult(overlayResultCallback!)
+    } catch (_e) {}
+    overlayResultCallback = null
+  }
 }
 
 function scheduleIdleFade(view: TextView): void {
@@ -35,14 +51,84 @@ function scheduleIdleFade(view: TextView): void {
   mainHandler.postDelayed(hideRunnable!, 30_000)
 }
 
-export function startFloatingPet(_skin: string, mood: PetMood): void {
-  const ctx = UTSAndroid.getAppContext()
-  if (ctx == null) return
-  if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(ctx)) {
-    uni.showToast({ title: '请在系统设置开启「悬浮窗权限」以启用小鹊桌面宠', icon: 'none' })
-    return
+function launchOverlayIntent(ctx: Context, intent: Intent): boolean {
+  const activity = UTSAndroid.getUniActivity()
+  if (activity != null) {
+    try {
+      activity.startActivityForResult(intent, OVERLAY_PERMISSION_REQ_CODE)
+      return true
+    } catch (_e) {}
+  }
+  try {
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    ctx.startActivity(intent)
+    return true
+  } catch (_e) {
+    return false
+  }
+}
+
+function openOverlayPermissionSettings(ctx: Context, mood: PetMood): void {
+  pendingOverlayMood = mood
+  clearOverlayResultListener()
+
+  const activity = UTSAndroid.getUniActivity()
+  if (activity != null) {
+    const callback = (requestCode: Int, _resultCode: Int, _data?: Intent) => {
+      if (requestCode != OVERLAY_PERMISSION_REQ_CODE) return
+      clearOverlayResultListener()
+      const targetMood = pendingOverlayMood ?? 'idle'
+      pendingOverlayMood = null
+      const appCtx = UTSAndroid.getAppContext()
+      if (appCtx == null) return
+      if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(appCtx)) {
+        mountFloatingPet(appCtx, targetMood)
+        uni.showToast({ title: '小鹊桌面悬浮宠已启用', icon: 'none' })
+      } else {
+        uni.showToast({ title: '未开启悬浮窗权限，暂无法显示小鹊桌面宠', icon: 'none' })
+      }
+    }
+    overlayResultCallback = callback
+    UTSAndroid.onAppActivityResult(callback)
   }
 
+  const pkgUri = Uri.parse('package:' + ctx.getPackageName())
+  let opened = launchOverlayIntent(ctx, new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri))
+  if (!opened) {
+    opened = launchOverlayIntent(ctx, new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+  }
+  if (!opened) {
+    opened = launchOverlayIntent(ctx, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+  }
+  if (!opened) {
+    clearOverlayResultListener()
+    pendingOverlayMood = null
+    uni.showToast({ title: '无法自动打开设置，请手动在系统设置开启「悬浮窗权限」', icon: 'none' })
+  }
+}
+
+function promptOverlayPermission(ctx: Context, mood: PetMood): void {
+  if (overlayPromptOpen) return
+  overlayPromptOpen = true
+  uni.showModal({
+    title: '需要悬浮窗权限',
+    content: '开启「显示在其他应用的上层」后，小鹊才能在桌面伴随提示 Agent 状态。是否前往系统设置开启？',
+    confirmText: '去设置',
+    cancelText: '暂不开启',
+    success: (res) => {
+      overlayPromptOpen = false
+      if (res.confirm) {
+        openOverlayPermissionSettings(ctx, mood)
+      }
+    },
+    fail: () => {
+      overlayPromptOpen = false
+      uni.showToast({ title: '请在系统设置开启「悬浮窗权限」以启用小鹊桌面宠', icon: 'none' })
+    },
+  })
+}
+
+function mountFloatingPet(ctx: Context, mood: PetMood): void {
   const wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
   if (overlayView != null) {
     overlayView!.setText(mood == 'waiting' ? '鹊!' : mood == 'working' ? '鹊·' : '鹊')
@@ -109,7 +195,19 @@ export function startFloatingPet(_skin: string, mood: PetMood): void {
   scheduleIdleFade(pill)
 }
 
+export function startFloatingPet(_skin: string, mood: PetMood): void {
+  const ctx = UTSAndroid.getAppContext()
+  if (ctx == null) return
+  if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(ctx)) {
+    promptOverlayPermission(ctx, mood)
+    return
+  }
+  mountFloatingPet(ctx, mood)
+}
+
 export function stopFloatingPet(): void {
+  clearOverlayResultListener()
+  pendingOverlayMood = null
   if (dimRunnable != null) mainHandler.removeCallbacks(dimRunnable)
   if (hideRunnable != null) mainHandler.removeCallbacks(hideRunnable)
   const ctx = UTSAndroid.getAppContext()

@@ -1,11 +1,21 @@
+import Context from 'android.content.Context'
+import Intent from 'android.content.Intent'
+import Uri from 'android.net.Uri'
+import Settings from 'android.provider.Settings'
 import TextToSpeech from 'android.speech.tts.TextToSpeech'
 import Locale from 'java.util.Locale'
 import { VoiceCaptureCallbacks } from '../interface.uts'
 
 export type { VoiceCaptureCallbacks }
 
+const PERM_RECORD_AUDIO = 'android.permission.RECORD_AUDIO'
+
 let ttsEngine: TextToSpeech | null = null
 let ttsReady = false
+let micPermissionRequesting = false
+let micSettingsModalOpen = false
+let captureSessionToken: number = 0
+let pendingCaptureCbs: VoiceCaptureCallbacks | null = null
 
 export function speakableText(raw: string): string {
   return raw
@@ -16,17 +26,122 @@ export function speakableText(raw: string): string {
     .trim()
 }
 
-export function startVoiceCapture(_mode: 'ptt' | 'call', cbs: VoiceCaptureCallbacks): void {
-  const rec = uni.getRecorderManager()
-  rec.onStop((res) => {
-    if (cbs.onFinalText != null && res.tempFilePath != '') {
-      cbs.onFinalText('')
-    }
+function launchAppSettingsIntent(ctx: Context): boolean {
+  const intent = new Intent(
+    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+    Uri.parse('package:' + ctx.getPackageName()),
+  )
+  const activity = UTSAndroid.getUniActivity()
+  if (activity != null) {
+    try {
+      activity.startActivity(intent)
+      return true
+    } catch (_e) {}
+  }
+  try {
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    ctx.startActivity(intent)
+    return true
+  } catch (_e) {
+    return false
+  }
+}
+
+function promptMicPermissionSettings(ctx: Context): void {
+  if (micSettingsModalOpen) return
+  micSettingsModalOpen = true
+  uni.showModal({
+    title: '需要麦克风权限',
+    content: '语音指令与实时语音操控电脑 Agent 需要访问麦克风。您已关闭麦克风权限，是否前往系统设置开启？',
+    confirmText: '去设置',
+    cancelText: '暂不开启',
+    success: (res) => {
+      micSettingsModalOpen = false
+      if (res.confirm && !launchAppSettingsIntent(ctx)) {
+        uni.showToast({ title: '无法自动打开设置，请手动在系统设置开启「麦克风权限」', icon: 'none' })
+      }
+    },
+    fail: () => {
+      micSettingsModalOpen = false
+    },
   })
-  rec.start({ format: 'wav', sampleRate: 16000, numberOfChannels: 1, encodeBitRate: 96000 })
+}
+
+function beginRecorderCapture(cbs: VoiceCaptureCallbacks): void {
+  try {
+    const rec = uni.getRecorderManager()
+    rec.onStop((res) => {
+      if (cbs.onFinalText != null && res.tempFilePath != '') {
+        cbs.onFinalText('')
+      }
+    })
+    rec.onError((err) => {
+      if (cbs.onError != null) {
+        const msg = err.errMsg != '' ? err.errMsg : '录音器启动失败'
+        cbs.onError('录音失败：' + msg)
+      }
+    })
+    rec.start({ format: 'wav', sampleRate: 16000, numberOfChannels: 1, encodeBitRate: 96000 })
+  } catch (_e) {
+    if (cbs.onError != null) {
+      cbs.onError('无法启动录音，请检查麦克风是否被其他应用占用')
+    }
+  }
+}
+
+export function startVoiceCapture(_mode: 'ptt' | 'call', cbs: VoiceCaptureCallbacks): void {
+  captureSessionToken += 1
+  const token = captureSessionToken
+  const activity = UTSAndroid.getUniActivity()
+  if (activity == null) {
+    beginRecorderCapture(cbs)
+    return
+  }
+
+  const permissions: UTSArray<string> = [PERM_RECORD_AUDIO]
+  if (UTSAndroid.checkSystemPermissionGranted(activity, permissions)) {
+    beginRecorderCapture(cbs)
+    return
+  }
+
+  pendingCaptureCbs = cbs
+  if (micPermissionRequesting) {
+    return
+  }
+
+  micPermissionRequesting = true
+  UTSAndroid.requestSystemPermission(
+    activity,
+    permissions,
+    (allRight: boolean, grantedList: UTSArray<string>): void => {
+      micPermissionRequesting = false
+      const activeCbs = pendingCaptureCbs
+      pendingCaptureCbs = null
+      if (token != captureSessionToken || activeCbs == null) return
+      if (allRight || grantedList.length > 0) {
+        beginRecorderCapture(activeCbs)
+      } else if (activeCbs.onError != null) {
+        activeCbs.onError('未获得麦克风权限，无法开始录音')
+      }
+    },
+    (doNotAskAgain: boolean, _deniedList: UTSArray<string>): void => {
+      micPermissionRequesting = false
+      const activeCbs = pendingCaptureCbs
+      pendingCaptureCbs = null
+      if (activeCbs != null && activeCbs.onError != null) {
+        activeCbs.onError(doNotAskAgain ? '麦克风权限已被拒绝，请在系统设置开启' : '未获得麦克风权限')
+      }
+      if (doNotAskAgain) {
+        const appCtx = UTSAndroid.getAppContext()
+        promptMicPermissionSettings(appCtx ?? activity)
+      }
+    },
+  )
 }
 
 export function stopVoiceCapture(): void {
+  captureSessionToken += 1
+  pendingCaptureCbs = null
   try {
     uni.getRecorderManager().stop()
   } catch (_e) {}

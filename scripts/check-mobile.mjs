@@ -89,6 +89,31 @@ if (existsSync(manifestPath)) {
   if (String(ux?.styleIsolationVersion ?? "") !== "2") {
     errors.push(`manifest.json missing uni-app-x.styleIsolationVersion: "2"`);
   }
+  const androidCfg = manifest?.["app-android"]?.distribute;
+  const legacyAndroidCfg = manifest?.app?.distribute?.android;
+  for (const [label, cfg] of [["app-android.distribute", androidCfg], ["app.distribute.android", legacyAndroidCfg]]) {
+    if (!cfg || Number(cfg.minSdkVersion) < 28) {
+      errors.push(`manifest.json ${label}.minSdkVersion must be >= 28 (required by ChaCha20-Poly1305)`);
+    }
+    if (cfg?.usesCleartextTraffic !== true) {
+      errors.push(`manifest.json ${label}.usesCleartextTraffic must be true (required for LAN/Tailscale ws://)`);
+    }
+    const perms = Array.isArray(cfg?.permissions) ? cfg.permissions.join("\n") : "";
+    for (const perm of ["SYSTEM_ALERT_WINDOW", "POST_NOTIFICATIONS", "RECORD_AUDIO", "CAMERA", "USE_BIOMETRIC"]) {
+      if (!perms.includes(`android.permission.${perm}`)) {
+        errors.push(`manifest.json ${label}.permissions missing android.permission.${perm}`);
+      }
+    }
+  }
+  for (const dpi of ["hdpi", "xhdpi", "xxhdpi", "xxxhdpi"]) {
+    const iconRel = androidCfg?.icons?.[dpi];
+    if (!iconRel || !existsSync(join(MOBILE_DIR, iconRel))) {
+      errors.push(`Missing Android ${dpi} icon referenced by manifest.json: ${iconRel || "(unset)"}`);
+    }
+  }
+}
+if (!existsSync(join(MOBILE_DIR, "androidPrivacy.json"))) {
+  errors.push("Missing Android privacy prompt config: apps/mobile-uniappx/androidPrivacy.json");
 }
 for (const icon of TABBAR_ICONS) {
   for (const suffix of ["", "-active"]) {
@@ -119,6 +144,31 @@ for (const plugin of PLUGINS) {
       errors.push(`Missing platform implementation: ${plugin}/utssdk/${plat}/index.uts`);
     }
   }
+  const androidConfigPath = join(pDir, "utssdk", "app-android", "config.json");
+  if (!existsSync(androidConfigPath)) {
+    errors.push(`Missing Android UTS config.json: ${plugin}/utssdk/app-android/config.json`);
+  } else {
+    const acfg = JSON.parse(readFileSync(androidConfigPath, "utf8"));
+    const minReq = plugin === "magpie-crypto-uts" ? 28 : 26;
+    if (Number(acfg?.minSdkVersion) < minReq) {
+      errors.push(`${plugin}/utssdk/app-android/config.json minSdkVersion must be >= ${minReq}`);
+    }
+  }
+  const androidManifestPath = join(pDir, "utssdk", "app-android", "AndroidManifest.xml");
+  if (!existsSync(androidManifestPath)) {
+    errors.push(`Missing Android UTS AndroidManifest.xml: ${plugin}/utssdk/app-android/AndroidManifest.xml`);
+  } else {
+    const xml = readFileSync(androidManifestPath, "utf8");
+    if (!xml.includes("<manifest")) {
+      errors.push(`Invalid AndroidManifest.xml in ${plugin}`);
+    }
+    if (plugin === "magpie-voice-uts" && !xml.includes("android.intent.action.TTS_SERVICE")) {
+      errors.push("magpie-voice-uts AndroidManifest.xml must declare TTS_SERVICE <queries> for Android 11+");
+    }
+    if (plugin === "magpie-pet-uts" && !xml.includes("android.permission.SYSTEM_ALERT_WINDOW")) {
+      errors.push("magpie-pet-uts AndroidManifest.xml must declare SYSTEM_ALERT_WINDOW");
+    }
+  }
 }
 
 // 2. Verify magpie-crypto-uts has NO plaintext stubs on any platform
@@ -135,13 +185,38 @@ for (const plat of PLATFORMS) {
   }
 }
 
-// 3. Verify high-risk fences on push & wearable native implementations
+// 3. Verify high-risk fences & Android runtime permission hooks on pet / push / wearable native implementations
 for (const plat of PLATFORMS) {
   const pushFile = join(MOBILE_DIR, "uni_modules", "magpie-push-uts", "utssdk", plat, "index.uts");
   if (existsSync(pushFile)) {
     const src = readFileSync(pushFile, "utf8");
     if (!/rank\s*>=?\s*2|rank\s*===\s*0|rank\s*==\s*0/.test(src)) {
       errors.push(`Missing rank safety fence in magpie-push-uts/${plat}`);
+    }
+    if (plat === "app-android") {
+      for (const token of ["POST_NOTIFICATIONS", "requestSystemPermission", "ACTION_APP_NOTIFICATION_SETTINGS"]) {
+        if (!src.includes(token)) {
+          errors.push(`Missing Android runtime notification permission flow (${token}) in magpie-push-uts/app-android`);
+        }
+      }
+    }
+  }
+  const petFile = join(MOBILE_DIR, "uni_modules", "magpie-pet-uts", "utssdk", plat, "index.uts");
+  if (plat === "app-android" && existsSync(petFile)) {
+    const src = readFileSync(petFile, "utf8");
+    for (const token of ["canDrawOverlays", "ACTION_MANAGE_OVERLAY_PERMISSION", "onAppActivityResult"]) {
+      if (!src.includes(token)) {
+        errors.push(`Missing Android overlay settings redirect (${token}) in magpie-pet-uts/app-android`);
+      }
+    }
+  }
+  const voiceFile = join(MOBILE_DIR, "uni_modules", "magpie-voice-uts", "utssdk", plat, "index.uts");
+  if (plat === "app-android" && existsSync(voiceFile)) {
+    const src = readFileSync(voiceFile, "utf8");
+    for (const token of ["RECORD_AUDIO", "requestSystemPermission", "ACTION_APPLICATION_DETAILS_SETTINGS"]) {
+      if (!src.includes(token)) {
+        errors.push(`Missing Android runtime microphone permission flow (${token}) in magpie-voice-uts/app-android`);
+      }
     }
   }
   const wearFile = join(MOBILE_DIR, "uni_modules", "magpie-wearable-uts", "utssdk", plat, "index.uts");

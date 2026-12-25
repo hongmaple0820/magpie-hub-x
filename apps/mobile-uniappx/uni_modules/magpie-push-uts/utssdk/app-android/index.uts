@@ -4,26 +4,85 @@ import NotificationManager from 'android.app.NotificationManager'
 import PendingIntent from 'android.app.PendingIntent'
 import Context from 'android.content.Context'
 import Intent from 'android.content.Intent'
+import Uri from 'android.net.Uri'
 import Build from 'android.os.Build'
+import Settings from 'android.provider.Settings'
 import { InboxItem } from '../../../../utils/protocol.uts'
 
 const CH_APPROVAL = 'magpie_approvals'
+const PERM_POST_NOTIFICATIONS = 'android.permission.POST_NOTIFICATIONS'
 
-export function startKeepaliveService(): void {
-  // Android remoteMessaging 保活信道标记（随前台实况胶囊共同维持）
-}
+let notifPermissionRequesting = false
+let notifSettingsPrompted = false
+let notifSettingsModalOpen = false
+let pendingApprovalItem: InboxItem | null = null
 
-export function postApprovalNotification(item: InboxItem): void {
-  if (item.id == '') return
-  const ctx = UTSAndroid.getAppContext()
-  if (ctx == null) return
-  const mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-  if (mgr == null) return
-
+function ensureApprovalChannel(mgr: NotificationManager): void {
   if (Build.VERSION.SDK_INT >= 26) {
     const ch = new NotificationChannel(CH_APPROVAL, '鹊枢审批请求', NotificationManager.IMPORTANCE_HIGH)
     mgr.createNotificationChannel(ch)
   }
+}
+
+function launchSettingsIntent(ctx: Context, intent: Intent): boolean {
+  const activity = UTSAndroid.getUniActivity()
+  if (activity != null) {
+    try {
+      activity.startActivity(intent)
+      return true
+    } catch (_e) {}
+  }
+  try {
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    ctx.startActivity(intent)
+    return true
+  } catch (_e) {
+    return false
+  }
+}
+
+function openNotificationSettings(ctx: Context): void {
+  let opened = false
+  if (Build.VERSION.SDK_INT >= 26) {
+    const intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+    intent.putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName())
+    opened = launchSettingsIntent(ctx, intent)
+  }
+  if (!opened) {
+    const fallback = new Intent(
+      Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+      Uri.parse('package:' + ctx.getPackageName()),
+    )
+    opened = launchSettingsIntent(ctx, fallback)
+  }
+  if (!opened) {
+    uni.showToast({ title: '请在系统设置中开启「鹊枢 X」通知权限', icon: 'none' })
+  }
+}
+
+function promptNotificationSettings(ctx: Context): void {
+  if (notifSettingsPrompted || notifSettingsModalOpen) return
+  notifSettingsPrompted = true
+  notifSettingsModalOpen = true
+  uni.showModal({
+    title: '需要通知权限',
+    content: '开启系统通知后，才能在锁屏与后台及时收到 Agent 审批提醒。是否前往系统设置开启？',
+    confirmText: '去设置',
+    cancelText: '暂不开启',
+    success: (res) => {
+      notifSettingsModalOpen = false
+      if (res.confirm) {
+        openNotificationSettings(ctx)
+      }
+    },
+    fail: () => {
+      notifSettingsModalOpen = false
+    },
+  })
+}
+
+function dispatchApprovalNotification(ctx: Context, mgr: NotificationManager, item: InboxItem): void {
+  ensureApprovalChannel(mgr)
 
   const builder = Build.VERSION.SDK_INT >= 26
     ? new Notification.Builder(ctx, CH_APPROVAL)
@@ -63,4 +122,93 @@ export function postApprovalNotification(item: InboxItem): void {
   }
 
   mgr.notify(item.id.hashCode(), builder.build())
+}
+
+function requestNotificationPermissionIfNeeded(
+  ctx: Context,
+  mgr: NotificationManager,
+  deferredItem: InboxItem | null,
+  promptSettingsIfDenied: boolean,
+): boolean {
+  if (Build.VERSION.SDK_INT < 33) {
+    if (!mgr.areNotificationsEnabled()) {
+      if (promptSettingsIfDenied) promptNotificationSettings(ctx)
+      return false
+    }
+    return true
+  }
+
+  const activity = UTSAndroid.getUniActivity()
+  if (activity == null) {
+    return mgr.areNotificationsEnabled()
+  }
+
+  const permissions: UTSArray<string> = [PERM_POST_NOTIFICATIONS]
+  if (UTSAndroid.checkSystemPermissionGranted(activity, permissions)) {
+    if (!mgr.areNotificationsEnabled()) {
+      if (promptSettingsIfDenied) promptNotificationSettings(ctx)
+      return false
+    }
+    return true
+  }
+
+  if (deferredItem != null) {
+    pendingApprovalItem = deferredItem
+  }
+  if (notifPermissionRequesting) {
+    return false
+  }
+
+  notifPermissionRequesting = true
+  UTSAndroid.requestSystemPermission(
+    activity,
+    permissions,
+    (allRight: boolean, grantedList: UTSArray<string>): void => {
+      notifPermissionRequesting = false
+      const itemToSend = pendingApprovalItem
+      pendingApprovalItem = null
+      if (allRight || grantedList.length > 0) {
+        if (itemToSend != null) {
+          const appCtx = UTSAndroid.getAppContext()
+          if (appCtx != null) {
+            const nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm != null) dispatchApprovalNotification(appCtx, nm, itemToSend)
+          }
+        }
+      } else if (promptSettingsIfDenied) {
+        promptNotificationSettings(ctx)
+      }
+    },
+    (doNotAskAgain: boolean, _deniedList: UTSArray<string>): void => {
+      notifPermissionRequesting = false
+      pendingApprovalItem = null
+      if (promptSettingsIfDenied && doNotAskAgain) {
+        promptNotificationSettings(ctx)
+      }
+    },
+  )
+  return false
+}
+
+export function startKeepaliveService(): void {
+  // 预建审批通知渠道并在 Android 13+ 温和触发运行时 POST_NOTIFICATIONS 权限申请
+  const ctx = UTSAndroid.getAppContext()
+  if (ctx == null) return
+  const mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+  if (mgr == null) return
+  ensureApprovalChannel(mgr)
+  requestNotificationPermissionIfNeeded(ctx, mgr, null, false)
+}
+
+export function postApprovalNotification(item: InboxItem): void {
+  if (item.id == '') return
+  const ctx = UTSAndroid.getAppContext()
+  if (ctx == null) return
+  const mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+  if (mgr == null) return
+
+  if (!requestNotificationPermissionIfNeeded(ctx, mgr, item, true)) {
+    return
+  }
+  dispatchApprovalNotification(ctx, mgr, item)
 }

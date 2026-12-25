@@ -37,7 +37,7 @@ import type {
 import { connections, connectHost, disconnectHost, HostConnection } from '../utils/transport'
 import { fetchStandaloneIntel, loadCachedStandaloneIntel } from '../utils/intel-standalone'
 import { stopDynamicIsland, updateDynamicIsland } from '@/uni_modules/magpie-island-uts'
-import { postApprovalNotification } from '@/uni_modules/magpie-push-uts'
+import { postApprovalNotification, startKeepaliveService } from '@/uni_modules/magpie-push-uts'
 import { pushWristDigest } from '@/uni_modules/magpie-wearable-uts'
 import { speakText, stopVoiceCapture } from '@/uni_modules/magpie-voice-uts'
 import { startFloatingPet, stopFloatingPet } from '@/uni_modules/magpie-pet-uts'
@@ -798,6 +798,9 @@ export function initHubStore() {
     }
   } catch (_e) {}
   syncIslandAndPet()
+  if (hubStore.hosts.length > 0 || hubStore.localHudEnabled) {
+    startKeepaliveService()
+  }
   loadStandaloneIntel(false)
 }
 
@@ -826,6 +829,7 @@ export function pairAndAddHost(offer: PairingOffer, cb: (ok: boolean, err: strin
       hubStore.activeHostId = node.hostId
       hubStore.hostScope = hubStore.hosts.length === 1 ? node.hostId : hubStore.hostScope
       saveHosts()
+      startKeepaliveService()
       refreshHostById(node.hostId, true)
     } else {
       hubStore.lastError = err

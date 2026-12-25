@@ -16,6 +16,7 @@
   "scripts": {
     "test": "node --test packages/protocol/test/*.test.mjs packages/relay-server/test/*.test.mjs services/magpie-hubd/test/*.test.mjs",
     "check:mobile": "node scripts/check-mobile.mjs",
+    "mobile:gen-android-icons": "node scripts/gen-android-icons.mjs",
     "mobile:typecheck": "npm --prefix apps/mobile-uniappx run typecheck",
     "mobile:build:h5": "npm --prefix apps/mobile-uniappx run build:h5",
     "e2e:three-ends": "node scripts/e2e-three-ends.mjs",

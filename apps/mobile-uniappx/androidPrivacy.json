@@ -1,0 +1,29 @@
+{
+  "version": "1",
+  "prompt": "template",
+  "title": "服务协议和隐私政策",
+  "message": "欢迎使用鹊枢 X（Magpie Hub X）。我们仅在您主动使用对应功能时申请必要权限：相机（扫码配对与上传附件）、麦克风（语音指令）、通知与悬浮窗（Agent 审批提醒与伴随桌宠）以及生物识别（高危指令二次核验）。您与主机间的控制信令默认采用端到端加密（E2EE）。请阅读并同意后继续使用。",
+  "buttonAccept": "同意并继续",
+  "buttonRefuse": "暂不同意",
+  "hrefLoader": "system",
+  "backToExit": "true",
+  "second": {
+    "title": "确认提示",
+    "message": "进入应用前需要您同意服务协议与隐私说明；如暂不同意，应用将退出。",
+    "buttonAccept": "同意并继续",
+    "buttonRefuse": "退出应用"
+  },
+  "styles": {
+    "backgroundColor": "#14171D",
+    "borderRadius": "12px",
+    "title": {
+      "color": "#F1F4F8"
+    },
+    "buttonAccept": {
+      "color": "#2BC4D8"
+    },
+    "buttonRefuse": {
+      "color": "#8E97A8"
+    }
+  }
+}
