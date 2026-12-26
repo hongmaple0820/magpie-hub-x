@@ -5,11 +5,15 @@ const cmd = process.argv[2] || "start";
 const directHost = process.env.MAGPIE_HUBD_HOST || "0.0.0.0";
 const directPort = Number(process.env.MAGPIE_HUBD_PORT || 4310);
 const relayUrl = process.env.MAGPIE_HUBD_RELAY || null;
+const autoTunnel = process.env.MAGPIE_HUBD_AUTO_TUNNEL !== "0";
 const transportOptions = {
+  autoTunnel,
+  autoHeal: process.env.MAGPIE_HUBD_AUTO_HEAL !== "0",
   publicTunnelUrl: process.env.MAGPIE_HUBD_TUNNEL_URL || null,
-  tailscaleServe: process.env.MAGPIE_HUBD_TAILSCALE_SERVE === "1",
+  tailscaleServe: process.env.MAGPIE_HUBD_TAILSCALE_SERVE === "1" || autoTunnel,
   tailscaleServePort: Number(process.env.MAGPIE_HUBD_TAILSCALE_PORT || 4310),
-  cloudflaredQuick: process.env.MAGPIE_HUBD_CF_QUICK === "1",
+  cloudflaredQuick: process.env.MAGPIE_HUBD_CF_QUICK === "1" || autoTunnel,
+  cloudflaredProtocol: process.env.MAGPIE_HUBD_CF_PROTOCOL || "auto",
 };
 
 if (cmd === "probe") {

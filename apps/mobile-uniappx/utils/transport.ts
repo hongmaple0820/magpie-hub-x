@@ -14,8 +14,8 @@ export type EventListener = (event: string, data: JsonObject) => void
 
 const DEFAULT_WEIXIN_RELAY = 'wss://relay.scale-os.hongmaple.top/v1/link'
 const STORAGE_MP_LOCAL_DEV_KEY = 'magpie_mp_local_dev_fallback_v1'
-const CANDIDATE_TIMEOUT_MS = 2500
-const FALLBACK_TIMEOUT_MS = 5000
+const CANDIDATE_TIMEOUT_MS = 7000
+const FALLBACK_TIMEOUT_MS = 8000
 const RPC_TIMEOUT_MS = 15000
 const HEARTBEAT_INTERVAL_MS = 25000
 const RECONNECT_BASE_MS = 1500
@@ -340,9 +340,10 @@ export class HostConnection {
     }
 
     const timeoutMs = fallbackBatch.length > 0 ? CANDIDATE_TIMEOUT_MS : FALLBACK_TIMEOUT_MS
+    const trackNames = Array.from(new Set(candidates.map((c) => c.trackLabel))).join(' / ')
     this.raceTimer = setTimeout(() => {
       if (!settled && !this.disposed) {
-        finalizeFail('连接超时', false)
+        finalizeFail(`连接超时（已尝试：${trackNames || '全部通道'}，请检查电脑端穿透状态或一键自愈）`, false)
       }
     }, timeoutMs)
 

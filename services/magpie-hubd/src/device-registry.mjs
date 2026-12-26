@@ -46,6 +46,8 @@ export class DeviceRegistry {
       );
     `);
     this.identity = this.#ensureIdentity();
+    this._otpFailCount = 0;
+    this._otpLockUntil = 0;
   }
 
   #ensureIdentity() {
@@ -98,10 +100,23 @@ export class DeviceRegistry {
       return { ok: false, code: "INVALID_PARAMS", error: "Missing pairing credentials" };
     }
     const now = Date.now();
+    if (this._otpLockUntil > now) {
+      const waitSec = Math.ceil((this._otpLockUntil - now) / 1000);
+      return { ok: false, code: "OTP_RATE_LIMITED", error: `配对失败次数过多，请 ${waitSec} 秒后重试` };
+    }
     const row = this.db.prepare("SELECT * FROM pairing_otps WHERE otp = ?").get(String(otp));
-    if (!row) return { ok: false, code: "OTP_INVALID", error: "配对码无效" };
+    if (!row) {
+      this._otpFailCount += 1;
+      if (this._otpFailCount >= 5) {
+        this._otpLockUntil = now + 60_000;
+        this._otpFailCount = 0;
+      }
+      return { ok: false, code: "OTP_INVALID", error: "配对码无效" };
+    }
     if (row.used_at) return { ok: false, code: "OTP_USED", error: "配对码已被使用" };
     if (now > row.expires_at) return { ok: false, code: "OTP_EXPIRED", error: "配对码已过期" };
+    this._otpFailCount = 0;
+    this._otpLockUntil = 0;
 
     const fp = fingerprintPubKey(pubKeyB64);
     this.db.exec("BEGIN IMMEDIATE");

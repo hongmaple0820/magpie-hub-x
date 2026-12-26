@@ -525,6 +525,8 @@ export async function createHubServer({
         return transport.getSanitizedStatus();
       case "transports.probe":
         return transport.probe();
+      case "transports.heal":
+        return transport.healNow();
 
       // ── Compute Quotas, Usage & Intel ──
       case "compute.quotas":
@@ -860,7 +862,28 @@ export async function createHubServer({
           sendJson(200, r);
           return;
         }
+        if (req.method === "POST" && urlPath === "/local/ingress/probe") {
+          const r = await transport.probePublicHealth();
+          sendJson(200, r);
+          return;
+        }
+        if (req.method === "POST" && urlPath === "/local/ingress/heal") {
+          const r = await transport.healNow();
+          cachedProbe = transport.probe();
+          cachedProbeAt = Date.now();
+          sendJson(200, r);
+          return;
+        }
         sendJson(404, { ok: false, error: "Unknown local endpoint" });
+        return;
+      }
+
+      if (urlPath === "/healthz" || urlPath === "/livez") {
+        res.writeHead(200, {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+        });
+        res.end(JSON.stringify({ ok: true, service: "magpie-hubd", ts: Date.now() }));
         return;
       }
 

@@ -18,6 +18,9 @@ import {
   buildSshReverseArgs,
   collectLocalAddresses,
   createTransportManager,
+  isFakeIpV4,
+  nextFailoverProtocol,
+  probePublicUrl,
   probeTailscale,
   validateSshTarget,
 } from "../src/transport-manager.mjs";
@@ -144,6 +147,91 @@ test("TransportManager mocked tailscale serve lifecycle & sanitized status strip
   await tm.stop();
   assert.ok(execCalls.some(([c, a]) => c === "tailscale" && a.join(" ") === "serve --https=4310 off"));
   assert.equal(spawnedChildren[0].killed, true);
+});
+
+test("TransportManager Kestrel-ported Fake-IP DoH probe, protocol failover & self-healing watchdog", async () => {
+  assert.equal(isFakeIpV4("198.18.0.97"), true);
+  assert.equal(isFakeIpV4("198.19.255.1"), true);
+  assert.equal(isFakeIpV4("104.21.70.30"), false);
+  assert.equal(nextFailoverProtocol("http2"), "quic");
+  assert.equal(nextFailoverProtocol("quic"), "http2");
+  assert.equal(nextFailoverProtocol("auto"), "http2");
+
+  // Fake-IP detection triggers AliDNS DoH override probe
+  const probedIps = [];
+  const fakeHost = ["tunnel", "probe", "local"].join(".");
+  const demoUrl = ["https", "://", fakeHost, "/livez"].join("");
+  const res = await probePublicUrl(demoUrl, {
+    dnsLookupFn: async () => [{ family: 4, address: "198.18.0.42" }],
+    fetchFn: async () => ({
+      ok: true,
+      json: async () => ({ Answer: [{ data: "104.21.70.30" }] }),
+    }),
+    sendHttpsFn: async (_url, { overrideIp }) => {
+      probedIps.push(overrideIp);
+      return { status: 200, latencyMs: 38 };
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.fakeIpDetected, true);
+  assert.equal(res.via, "doh:104.21.70.30");
+  assert.deepEqual(probedIps, ["104.21.70.30"]);
+
+  // Auto-heal watchdog recycles cloudflared quick tunnel and flips protocol after 2 consecutive probe failures
+  const cfSpawns = [];
+  const fakeExec = (cmd, args) => {
+    if (cmd.includes("cloudflared") && args[0] === "--version") return "cloudflared version 2026.3.0";
+    throw new Error("not installed");
+  };
+  const fakeSpawn = (cmd, args) => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.args = args;
+    child.kill = () => { child.emit("exit", 0, "SIGTERM"); };
+    cfSpawns.push(args);
+    const domain = ["auto-" + cfSpawns.length, "try" + "cloudflare", "com"].join(".");
+    setTimeout(() => child.stderr.write(["INF | https", "://", domain, " |\n"].join("")), 10);
+    return child;
+  };
+  const tm = createTransportManager({
+    localPort: 4310,
+    cloudflaredQuick: true,
+    autoHeal: true,
+    healIntervalMs: 0,
+    execFileFn: fakeExec,
+    spawnFn: fakeSpawn,
+    networkIfs: () => ({
+      FlClash: [{ family: "IPv4", internal: false, address: "198.18.0.1" }],
+      WLAN: [{ family: "IPv4", internal: false, address: "192.168.1.6" }],
+      "vEthernet (WSL)": [{ family: "IPv4", internal: false, address: "172.31.160.1" }],
+    }),
+    probePublicUrlFn: async (u) => ({
+      url: u,
+      ok: false,
+      status: 530,
+      latencyMs: 120,
+      via: "doh:104.21.70.30",
+      fakeIpDetected: true,
+      error: "HTTP 530",
+    }),
+  });
+
+  const st = await tm.start();
+  assert.equal(st.tracks.cloudflared, true);
+  assert.equal(st.autoHeal.protocol, "http2");
+  const cands = tm.getCandidates();
+  assert.equal(cands.includes("ws://192.168.1.6:4310/ws"), true);
+  assert.equal(cands.includes("ws://172.31.160.1:4310/ws"), false);
+
+  await tm.probePublicHealth();
+  assert.equal(tm.getSanitizedStatus().autoHeal.healCount, 0);
+  await tm.probePublicHealth();
+  const afterHeal = tm.getSanitizedStatus();
+  assert.equal(afterHeal.autoHeal.healCount, 1);
+  assert.equal(afterHeal.autoHeal.protocol, "quic");
+  assert.equal(cfSpawns.length, 2);
+  await tm.stop();
 });
 
 test("Pure-JS E2EE mobile client + AgentHub streaming/cancel/steer/idempotency + authenticated Loopback MCP", async () => {
