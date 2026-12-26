@@ -112,9 +112,11 @@ const trackLabel = computed(() => {
   align-items: center;
   margin-bottom: 6px;
 }
+/* #ifndef APP */
 .receipt-row:last-of-type {
   margin-bottom: 0;
 }
+/* #endif */
 .rk {
   font-size: 12px;
   color: #666158;

@@ -17,7 +17,7 @@
     <HostSwitcher />
     <MiniIsland />
 
-    <scroll-view v-if="agentChips.length > 0" class="agent-strip" scroll-x="true">
+    <scroll-view v-if="agentChips.length > 0" class="agent-strip" direction="horizontal">
       <view class="agent-strip-inner">
         <view
           v-for="chip in agentChips"
@@ -37,7 +37,7 @@
       </view>
     </scroll-view>
 
-    <scroll-view class="scroll-body" scroll-y="true">
+    <scroll-view class="scroll-body" direction="vertical">
       <view v-if="hosts.length === 0" class="mh-card onboard">
         <view class="onboard-head">
           <view class="brand-mark">
@@ -338,7 +338,7 @@ function openProfile() {
   display: flex;
   flex-direction: row;
   align-items: center;
-  max-width: 66%;
+  max-width: 240px;
 }
 .host-dot {
   width: 7px;

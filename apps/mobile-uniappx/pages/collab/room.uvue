@@ -13,7 +13,7 @@
 
     <scroll-view
       class="msg-scroll"
-      scroll-y="true"
+      direction="vertical"
       :scroll-into-view="scrollAnchorId"
       :scroll-with-animation="true"
       @scroll="onMsgScroll"
@@ -391,7 +391,7 @@ function sendMessage() {
 .msg-top { display: flex; flex-direction: row; justify-content: space-between; align-items: center; margin-bottom: 5px; }
 .msg-sender { font-size: 12px; color: #2bc4d8; font-weight: 700; }
 .msg-time { font-size: 12px; color: #768092; }
-.msg-text { font-size: 13px; color: #f1f4f8; line-height: 1.5; word-break: break-word; }
+.msg-text { font-size: 13px; color: #f1f4f8; line-height: 1.5; word-break: break-all; }
 .stream-acts { display: flex; flex-direction: row; }
 .act-pill.warn { font-size: 12px; font-weight: 700; color: #f43f5e; background-color: rgba(244,63,94,0.16); padding: 2px 8px; border-radius: 999px; }
 .tools-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 5px; }
@@ -400,8 +400,10 @@ function sendMessage() {
 .jump-bar { display: flex; flex-direction: row; justify-content: center; padding: 4px 0; }
 .jump-pill { font-size: 12px; font-weight: 600; color: #2bc4d8; background-color: #14171d; border: 1px solid rgba(43,196,216,0.3); padding: 3px 12px; border-radius: 999px; }
 .mention-sheet { background-color: #14171d; padding: 8px 16px; border-top: 1px solid rgba(255,255,255,0.08); }
-.mention-opt { display: block; color: #f1f4f8; padding: 7px 0; font-size: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.mention-opt { display: flex; color: #f1f4f8; padding: 7px 0; font-size: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+/* #ifndef APP */
 .mention-opt:last-child { border-bottom-width: 0; }
+/* #endif */
 .composer { background-color: #14171d; border-top: 1px solid rgba(255,255,255,0.08); padding: 8px 12px 14px; }
 .tool-strip { display: flex; flex-direction: row; margin-bottom: 8px; flex-wrap: wrap; }
 .chip { background-color: #1b1f27; border: 1px solid rgba(255,255,255,0.08); color: #c5ccd8; font-size: 12px; font-weight: 600; padding: 4px 9px; border-radius: 999px; margin-right: 6px; margin-bottom: 4px; }

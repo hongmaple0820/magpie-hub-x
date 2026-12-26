@@ -12,15 +12,15 @@ import { ClientIdentity } from '../interface.uts'
 
 export type { ClientIdentity }
 
-const B64_FLAGS = Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING
+const B64_FLAGS: Int = Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING
 const secureRng = new SecureRandom()
 const ephPrivByPub = new Map<string, ByteArray>()
 
 class AndroidSession {
   sendKey: ByteArray
   recvKey: ByteArray
-  sendSeq: number = 0
-  recvSeq: number = 0
+  sendSeq: Long = 0
+  recvSeq: Long = 0
   constructor(sendKey: ByteArray, recvKey: ByteArray) {
     this.sendKey = sendKey
     this.recvKey = recvKey
@@ -48,22 +48,23 @@ function hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
   return mac.doFinal(data)
 }
 
-function hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, outLen: number): ByteArray {
+function hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, outLen: Int): ByteArray {
   const prk = hmacSha256(salt.size > 0 ? salt : ByteArray(32), ikm)
   const out = ByteArray(outLen)
   let prev = ByteArray(0)
-  let offset = 0
-  let counter = 1
+  let offset: Int = 0
+  let counter: Int = 1
   while (offset < outLen) {
-    const inp = ByteArray(prev.size + info.size + 1)
+    const inp = ByteArray((prev.size + info.size + 1).toInt())
     prev.copyInto(inp, 0)
     info.copyInto(inp, prev.size)
-    inp[prev.size + info.size] = counter.toByte()
+    inp[(prev.size + info.size).toInt()] = counter.toByte()
     prev = hmacSha256(prk, inp)
-    const take = Math.min(prev.size, outLen - offset)
+    const remain: Int = (outLen - offset).toInt()
+    const take: Int = prev.size < remain ? prev.size : remain
     prev.copyInto(out, offset, 0, take)
-    offset += take
-    counter += 1
+    offset = (offset + take).toInt()
+    counter = (counter + 1).toInt()
   }
   return out
 }
@@ -71,47 +72,99 @@ function hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, outLen: nu
 // RFC 7748 X25519 Montgomery ladder (works uniformly across Android API 28..35)
 function gf(): DoubleArray { return DoubleArray(16) }
 function gfOne(): DoubleArray { const r = DoubleArray(16); r[0] = 1.0; return r }
-const GF_121665 = (() => { const r = DoubleArray(16); r[0] = 0xdb41.toDouble(); r[1] = 1.0; return r })()
+function makeGf121665(): DoubleArray {
+  const r = DoubleArray(16)
+  r[0] = 0xdb41.toDouble()
+  r[1] = 1.0
+  return r
+}
+const GF_121665: DoubleArray = makeGf121665()
 
 function car25519(o: DoubleArray): void {
-  for (let i = 0; i < 16; i++) {
-    o[i] += 65536.0
-    const c = Math.floor(o[i] / 65536.0)
-    const nextIdx = i < 15 ? i + 1 : 0
-    o[nextIdx] += (c - 1.0) + 37.0 * (c - 1.0) * (i == 15 ? 1.0 : 0.0)
-    o[i] -= c * 65536.0
+  let i: Int = 0
+  while (i < 16) {
+    o[i] = o[i] + 65536.0
+    const c: Double = Math.floor(o[i] / 65536.0).toDouble()
+    const nextIdx: Int = i < 15 ? (i + 1).toInt() : 0
+    o[nextIdx] = o[nextIdx] + (c - 1.0) + 37.0 * (c - 1.0) * (i == 15 ? 1.0 : 0.0)
+    o[i] = o[i] - c * 65536.0
+    i = (i + 1).toInt()
   }
 }
 
 function sel25519(p: DoubleArray, q: DoubleArray, b: Int): void {
-  const c = ((b - 1).inv()).toDouble()
-  const mask = (b - 1).inv()
-  for (let i = 0; i < 16; i++) {
-    const t = mask & (p[i].toInt() ^ q[i].toInt())
+  const mask: Int = (b - 1).toInt().inv()
+  let i: Int = 0
+  while (i < 16) {
+    const t: Int = mask & (p[i].toInt() ^ q[i].toInt())
     p[i] = (p[i].toInt() ^ t).toDouble()
     q[i] = (q[i].toInt() ^ t).toDouble()
+    i = (i + 1).toInt()
   }
 }
 
-function fAdd(o: DoubleArray, a: DoubleArray, b: DoubleArray): void { for (let i = 0; i < 16; i++) o[i] = a[i] + b[i] }
-function fSub(o: DoubleArray, a: DoubleArray, b: DoubleArray): void { for (let i = 0; i < 16; i++) o[i] = a[i] - b[i] }
+function fAdd(o: DoubleArray, a: DoubleArray, b: DoubleArray): void {
+  let i: Int = 0
+  while (i < 16) {
+    o[i] = a[i] + b[i]
+    i = (i + 1).toInt()
+  }
+}
+
+function fSub(o: DoubleArray, a: DoubleArray, b: DoubleArray): void {
+  let i: Int = 0
+  while (i < 16) {
+    o[i] = a[i] - b[i]
+    i = (i + 1).toInt()
+  }
+}
+
 function fMul(o: DoubleArray, a: DoubleArray, b: DoubleArray): void {
   const t = DoubleArray(31)
-  for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) t[i + j] += a[i] * b[j]
-  for (let i = 0; i < 15; i++) t[i] += 38.0 * t[i + 16]
-  for (let i = 0; i < 16; i++) o[i] = t[i]
-  car25519(o); car25519(o)
+  let i: Int = 0
+  while (i < 16) {
+    let j: Int = 0
+    while (j < 16) {
+      const idx: Int = (i + j).toInt()
+      t[idx] = t[idx] + a[i] * b[j]
+      j = (j + 1).toInt()
+    }
+    i = (i + 1).toInt()
+  }
+  i = 0
+  while (i < 15) {
+    t[i] = t[i] + 38.0 * t[(i + 16).toInt()]
+    i = (i + 1).toInt()
+  }
+  i = 0
+  while (i < 16) {
+    o[i] = t[i]
+    i = (i + 1).toInt()
+  }
+  car25519(o)
+  car25519(o)
 }
+
 function fSq(o: DoubleArray, a: DoubleArray): void { fMul(o, a, a) }
 
 function inv25519(o: DoubleArray, inp: DoubleArray): void {
   const c = gf()
-  for (let i = 0; i < 16; i++) c[i] = inp[i]
-  for (let a = 253; a >= 0; a--) {
+  let i: Int = 0
+  while (i < 16) {
+    c[i] = inp[i]
+    i = (i + 1).toInt()
+  }
+  let a: Int = 253
+  while (a >= 0) {
     fSq(c, c)
     if (a != 2 && a != 4) fMul(c, c, inp)
+    a = (a - 1).toInt()
   }
-  for (let i = 0; i < 16; i++) o[i] = c[i]
+  i = 0
+  while (i < 16) {
+    o[i] = c[i]
+    i = (i + 1).toInt()
+  }
 }
 
 function x25519(scalar: ByteArray, point: ByteArray): ByteArray {
@@ -121,75 +174,136 @@ function x25519(scalar: ByteArray, point: ByteArray): ByteArray {
   z[31] = ((z[31].toInt() & 127) | 64).toByte()
 
   const x = DoubleArray(16)
-  for (let i = 0; i < 16; i++) {
-    x[i] = ((point[2 * i].toInt() & 0xff) + ((point[2 * i + 1].toInt() & 0xff) << 8)).toDouble()
+  let i: Int = 0
+  while (i < 16) {
+    const lo: Int = point[(2 * i).toInt()].toInt() & 0xff
+    const hi: Int = point[(2 * i + 1).toInt()].toInt() & 0xff
+    x[i] = (lo + (hi << 8)).toDouble()
+    i = (i + 1).toInt()
   }
   x[15] = (x[15].toInt() & 0x7fff).toDouble()
 
-  const a = gfOne(), b = gf(), c = gf(), d = gfOne(), e = gf(), f = gf()
-  for (let i = 0; i < 16; i++) b[i] = x[i]
+  const a = gfOne()
+  const b = gf()
+  const c = gf()
+  const d = gfOne()
+  const e = gf()
+  const f = gf()
+  i = 0
+  while (i < 16) {
+    b[i] = x[i]
+    i = (i + 1).toInt()
+  }
 
-  for (let i = 254; i >= 0; i--) {
-    const r = ((z[i >>> 3].toInt() & 0xff) >>> (i & 7)) & 1
-    sel25519(a, b, r); sel25519(c, d, r)
-    fAdd(e, a, c); fSub(a, a, c); fAdd(c, b, d); fSub(b, b, d)
-    fSq(d, e); fSq(f, a); fMul(a, c, a); fMul(c, b, e)
-    fAdd(e, a, c); fSub(a, a, c); fSq(b, a); fSub(c, d, f)
-    fMul(a, c, GF_121665); fAdd(a, a, d); fMul(c, c, a); fMul(a, d, f); fMul(d, b, x); fSq(b, e)
-    sel25519(a, b, r); sel25519(c, d, r)
+  let bit: Int = 254
+  while (bit >= 0) {
+    const r: Int = ((z[(bit >>> 3).toInt()].toInt() & 0xff) >>> (bit & 7)) & 1
+    sel25519(a, b, r)
+    sel25519(c, d, r)
+    fAdd(e, a, c)
+    fSub(a, a, c)
+    fAdd(c, b, d)
+    fSub(b, b, d)
+    fSq(d, e)
+    fSq(f, a)
+    fMul(a, c, a)
+    fMul(c, b, e)
+    fAdd(e, a, c)
+    fSub(a, a, c)
+    fSq(b, a)
+    fSub(c, d, f)
+    fMul(a, c, GF_121665)
+    fAdd(a, a, d)
+    fMul(c, c, a)
+    fMul(a, d, f)
+    fMul(d, b, x)
+    fSq(b, e)
+    sel25519(a, b, r)
+    sel25519(c, d, r)
+    bit = (bit - 1).toInt()
   }
 
   inv25519(c, c)
   fMul(a, a, c)
-  car25519(a); car25519(a); car25519(a)
+  car25519(a)
+  car25519(a)
+  car25519(a)
   const m = IntArray(16)
   const t = IntArray(16)
-  for (let i = 0; i < 16; i++) t[i] = a[i].toInt()
-  for (let j = 0; j < 2; j++) {
-    m[0] = t[0] - 0xffed
-    for (let i = 1; i < 15; i++) {
-      m[i] = t[i] - 0xffff - ((m[i - 1] >> 16) & 1)
-      m[i - 1] = m[i - 1] & 0xffff
+  i = 0
+  while (i < 16) {
+    t[i] = a[i].toInt()
+    i = (i + 1).toInt()
+  }
+  let j: Int = 0
+  while (j < 2) {
+    m[0] = (t[0] - 0xffed).toInt()
+    i = 1
+    while (i < 15) {
+      const prevIdx: Int = (i - 1).toInt()
+      m[i] = (t[i] - 0xffff - ((m[prevIdx] >> 16) & 1)).toInt()
+      m[prevIdx] = m[prevIdx] & 0xffff
+      i = (i + 1).toInt()
     }
-    m[15] = t[15] - 0x7fff - ((m[14] >> 16) & 1)
-    const carry = (m[15] >> 16) & 1
+    m[15] = (t[15] - 0x7fff - ((m[14] >> 16) & 1)).toInt()
+    const carry: Int = (m[15] >> 16) & 1
     m[14] = m[14] & 0xffff
     if (carry == 0) {
-      for (let i = 0; i < 16; i++) t[i] = m[i]
+      i = 0
+      while (i < 16) {
+        t[i] = m[i]
+        i = (i + 1).toInt()
+      }
     }
+    j = (j + 1).toInt()
   }
   const out = ByteArray(32)
-  for (let i = 0; i < 16; i++) {
-    out[2 * i] = (t[i] & 0xff).toByte()
-    out[2 * i + 1] = (t[i] >> 8).toByte()
+  i = 0
+  while (i < 16) {
+    out[(2 * i).toInt()] = (t[i] & 0xff).toByte()
+    out[(2 * i + 1).toInt()] = (t[i] >> 8).toByte()
+    i = (i + 1).toInt()
   }
   return out
 }
 
-const BASE9 = (() => { const b = ByteArray(32); b[0] = 9; return b })()
+function makeBase9(): ByteArray {
+  const b = ByteArray(32)
+  b[0] = 9
+  return b
+}
+const BASE9: ByteArray = makeBase9()
 
-function makeNonce12(seq: number): ByteArray {
+function makeNonce12(seq: Long): ByteArray {
   const buf = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
   buf.putInt(0)
-  buf.putLong(seq.toLong())
+  buf.putLong(seq)
   return buf.array()
 }
 
-function makeAad9(dir: Byte, seq: number): ByteArray {
+function makeAad9(dir: Int, seq: Long): ByteArray {
   const buf = ByteBuffer.allocate(9).order(ByteOrder.LITTLE_ENDIAN)
-  buf.put(dir)
-  buf.putLong(seq.toLong())
+  buf.put(dir.toByte())
+  buf.putLong(seq)
   return buf.array()
+}
+
+function readStorageStr(key: string): string {
+  const v = uni.getStorageSync(key)
+  if (v != null && typeof v == 'string') {
+    return v as string
+  }
+  return ''
 }
 
 export function ensureClientIdentity(): ClientIdentity {
-  let deviceId = (uni.getStorageSync('magpie_device_id') as string) || ''
+  let deviceId = readStorageStr('magpie_device_id')
   if (deviceId == '') {
     deviceId = 'and_' + Date.now().toString(36)
     uni.setStorageSync('magpie_device_id', deviceId)
   }
-  let staticPrivB64 = (uni.getStorageSync('magpie_static_priv') as string) || ''
-  let staticPubB64 = (uni.getStorageSync('magpie_static_pub') as string) || ''
+  let staticPrivB64 = readStorageStr('magpie_static_priv')
+  let staticPubB64 = readStorageStr('magpie_static_pub')
   if (staticPrivB64 == '' || staticPubB64 == '') {
     const priv = ByteArray(32)
     secureRng.nextBytes(priv)
@@ -217,11 +331,13 @@ export function deriveChannelFromHandshake(
   hostEphPub: string,
   clientEphPub: string = '',
 ): string {
-  const staticPrivB64 = (uni.getStorageSync('magpie_static_priv') as string) || ''
-  const staticPubB64 = (uni.getStorageSync('magpie_static_pub') as string) || ''
+  const staticPrivB64 = readStorageStr('magpie_static_priv')
+  const staticPubB64 = readStorageStr('magpie_static_pub')
   let keyPub = clientEphPub
   if (keyPub == '' && ephPrivByPub.size > 0) {
-    keyPub = ephPrivByPub.keys.first()
+    ephPrivByPub.forEach((_v: ByteArray, k: string) => {
+      if (keyPub == '') keyPub = k
+    })
   }
   const ephPriv = ephPrivByPub.get(keyPub)
   if (ephPriv == null || staticPrivB64 == '') {
@@ -240,12 +356,12 @@ export function deriveChannelFromHandshake(
   const dh3 = x25519(ephPriv, he)
 
   const prefix = 'magpie-hub-e2ee-v1|'.toByteArray(StandardCharsets.UTF_8)
-  const transcript = ByteArray(prefix.size + 128)
+  const transcript = ByteArray((prefix.size + 128).toInt())
   prefix.copyInto(transcript, 0)
   cs.copyInto(transcript, prefix.size)
-  ce.copyInto(transcript, prefix.size + 32)
-  hs.copyInto(transcript, prefix.size + 64)
-  he.copyInto(transcript, prefix.size + 96)
+  ce.copyInto(transcript, (prefix.size + 32).toInt())
+  hs.copyInto(transcript, (prefix.size + 64).toInt())
+  he.copyInto(transcript, (prefix.size + 96).toInt())
   const th = sha256(transcript)
 
   const ikm = ByteArray(96)
@@ -264,20 +380,20 @@ export function sealFrame(sessionId: string, plaintext: string): string {
   const s = sessions.get(sessionId)
   if (s == null) throw new Error('Unknown Android E2EE session')
   const raw = plaintext.toByteArray(StandardCharsets.UTF_8)
-  const framed = ByteArray(1 + raw.size)
+  const framed = ByteArray((1 + raw.size).toInt())
   framed[0] = 0
   raw.copyInto(framed, 1)
 
-  const seq = s.sendSeq
-  s.sendSeq += 1
+  const seq: Long = s.sendSeq
+  s.sendSeq = (s.sendSeq + 1).toLong()
   const cipher = Cipher.getInstance('ChaCha20-Poly1305')
   cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(s.sendKey, 'ChaCha20'), new IvParameterSpec(makeNonce12(seq)))
   cipher.updateAAD(makeAad9(1, seq))
   const sealed = cipher.doFinal(framed) // JCA outputs ciphertext || 16B tag
 
-  const ctLen = sealed.size - 16
-  const out = ByteArray(24 + ctLen)
-  const seqBuf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(seq.toLong()).array()
+  const ctLen: Int = (sealed.size - 16).toInt()
+  const out = ByteArray((24 + ctLen).toInt())
+  const seqBuf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(seq).array()
   seqBuf.copyInto(out, 0)
   sealed.copyInto(out, 8, ctLen, sealed.size) // 16B authTag
   sealed.copyInto(out, 24, 0, ctLen) // ciphertext
@@ -290,11 +406,11 @@ export function openFrame(sessionId: string, wireText: string): string | null {
   try {
     const buf = fromB64Url(wireText)
     if (buf.size < 25) return null
-    const seq = ByteBuffer.wrap(buf, 0, 8).order(ByteOrder.LITTLE_ENDIAN).getLong().toDouble()
+    const seq: Long = ByteBuffer.wrap(buf, 0, 8).order(ByteOrder.LITTLE_ENDIAN).getLong()
     if (seq != s.recvSeq) return null
 
-    const ctLen = buf.size - 24
-    const jcaInput = ByteArray(ctLen + 16)
+    const ctLen: Int = (buf.size - 24).toInt()
+    const jcaInput = ByteArray((ctLen + 16).toInt())
     buf.copyInto(jcaInput, 0, 24, buf.size) // ciphertext
     buf.copyInto(jcaInput, ctLen, 8, 24) // tag
 
@@ -302,9 +418,9 @@ export function openFrame(sessionId: string, wireText: string): string | null {
     cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(s.recvKey, 'ChaCha20'), new IvParameterSpec(makeNonce12(seq)))
     cipher.updateAAD(makeAad9(2, seq))
     const framed = cipher.doFinal(jcaInput)
-    s.recvSeq += 1
+    s.recvSeq = (s.recvSeq + 1).toLong()
     if (framed.size < 1 || framed[0].toInt() != 0) return null
-    return String(framed, 1, framed.size - 1, StandardCharsets.UTF_8)
+    return String(framed, 1, (framed.size - 1).toInt(), StandardCharsets.UTF_8)
   } catch (_e) {
     return null
   }

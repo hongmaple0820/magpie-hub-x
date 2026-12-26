@@ -3,10 +3,10 @@ import NotificationChannel from 'android.app.NotificationChannel'
 import NotificationManager from 'android.app.NotificationManager'
 import Context from 'android.content.Context'
 import Build from 'android.os.Build'
-import { IslandState } from '../../../../utils/protocol.uts'
+import { IslandState } from '../interface.uts'
 
 const CHANNEL_ID = 'magpie_live_island'
-const NOTIF_ID = 43101
+const NOTIF_ID: Int = 43101
 
 function getManager(): NotificationManager | null {
   const ctx = UTSAndroid.getAppContext()

@@ -14,7 +14,7 @@
       <text class="seg" :class="{ on: subTab === 'tree' }" @click="openTree">分支树</text>
     </view>
 
-    <scroll-view v-if="subTab === 'list'" class="filter-scroll" scroll-x="true">
+    <scroll-view v-if="subTab === 'list'" class="filter-scroll" direction="horizontal">
       <view class="filter-row">
         <text class="f-chip" :class="{ on: filterClient === 'all' && filterState === 'all' }" @click="resetFilter">全部</text>
         <text class="f-chip ok" :class="{ on: filterState === 'running' }" @click="toggleState('running')">运行中</text>
@@ -46,7 +46,7 @@
         </view>
       </view>
       <input v-model="newFolder" class="inp" placeholder="工作区路径（可选）" />
-      <scroll-view v-if="recentFolders.length > 0" class="folder-picks" scroll-x="true">
+      <scroll-view v-if="recentFolders.length > 0" class="folder-picks" direction="horizontal">
         <view class="folder-picks-row">
           <text
             v-for="fp in recentFolders"
@@ -63,7 +63,7 @@
       </button>
     </view>
 
-    <scroll-view class="body" scroll-y="true">
+    <scroll-view class="body" direction="vertical">
       <view v-if="subTab === 'list'">
         <view v-if="filteredSessions.length === 0" class="mh-card empty-card">
           <text class="empty-txt">暂无会话</text>
@@ -344,7 +344,7 @@ function openWork(projectPath: string, hostId?: string) {
 .f-chip.ok.on { background-color: rgba(45,212,160,0.14); border-color: #2dd4a0; color: #2dd4a0; }
 .f-chip.warn.on { background-color: rgba(245,158,11,0.16); border-color: #f59e0b; color: #f59e0b; }
 .f-dot { width: 6px; height: 6px; border-radius: 3px; margin-right: 5px; }
-.f-txt { font-size: 12px; color: inherit; }
+.f-txt { font-size: 12px; color: #c5ccd8; }
 .create-box { margin: 0 16px 10px; border-color: rgba(43,196,216,0.28); }
 .eng-row { display: flex; flex-direction: row; flex-wrap: wrap; margin-bottom: 8px; }
 .eng-pill { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 999px; margin-right: 6px; margin-bottom: 6px; }

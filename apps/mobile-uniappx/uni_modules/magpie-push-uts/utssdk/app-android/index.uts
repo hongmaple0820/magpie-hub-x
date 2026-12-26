@@ -7,7 +7,7 @@ import Intent from 'android.content.Intent'
 import Uri from 'android.net.Uri'
 import Build from 'android.os.Build'
 import Settings from 'android.provider.Settings'
-import { InboxItem } from '../../../../utils/protocol.uts'
+import { InboxItem } from '../interface.uts'
 
 const CH_APPROVAL = 'magpie_approvals'
 const PERM_POST_NOTIFICATIONS = 'android.permission.POST_NOTIFICATIONS'

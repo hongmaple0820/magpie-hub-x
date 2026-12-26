@@ -1,5 +1,5 @@
 <template>
-  <scroll-view v-if="hosts.length > 0" class="hs-scroll" scroll-x="true">
+  <scroll-view v-if="hosts.length > 0" class="hs-scroll" direction="horizontal">
     <view class="hs-row">
       <view
         v-if="hosts.length > 1"

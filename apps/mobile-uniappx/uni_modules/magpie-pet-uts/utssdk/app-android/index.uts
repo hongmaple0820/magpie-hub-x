@@ -12,7 +12,7 @@ import Settings from 'android.provider.Settings'
 import Handler from 'android.os.Handler'
 import Looper from 'android.os.Looper'
 import TextView from 'android.widget.TextView'
-import { PetMood } from '../../../../utils/protocol.uts'
+import { PetMood } from '../interface.uts'
 
 const OVERLAY_PERMISSION_REQ_CODE: Int = 43201
 
@@ -39,16 +39,20 @@ function clearOverlayResultListener(): void {
 }
 
 function scheduleIdleFade(view: TextView): void {
-  if (dimRunnable != null) mainHandler.removeCallbacks(dimRunnable)
-  if (hideRunnable != null) mainHandler.removeCallbacks(hideRunnable)
+  const prevDim = dimRunnable
+  if (prevDim != null) mainHandler.removeCallbacks(prevDim)
+  const prevHide = hideRunnable
+  if (prevHide != null) mainHandler.removeCallbacks(prevHide)
   view.setAlpha(1.0.toFloat())
-  dimRunnable = new Runnable(() => { view.setAlpha(0.6.toFloat()) })
-  hideRunnable = new Runnable(() => {
+  const nextDim = new Runnable(() => { view.setAlpha(0.6.toFloat()) })
+  const nextHide = new Runnable(() => {
     view.setAlpha(0.45.toFloat())
     view.setTranslationX((view.width * 0.45).toFloat())
   })
-  mainHandler.postDelayed(dimRunnable!, 10_000)
-  mainHandler.postDelayed(hideRunnable!, 30_000)
+  dimRunnable = nextDim
+  hideRunnable = nextHide
+  mainHandler.postDelayed(nextDim, 10_000)
+  mainHandler.postDelayed(nextHide, 30_000)
 }
 
 function launchOverlayIntent(ctx: Context, intent: Intent): boolean {
@@ -163,10 +167,10 @@ function mountFloatingPet(ctx: Context, mood: PetMood): void {
   params.x = 24
   params.y = 320
 
-  let downX = 0.0
-  let downY = 0.0
-  let startX = 0
-  let startY = 0
+  let downX: Double = 0.0
+  let downY: Double = 0.0
+  let startX: Int = 0
+  let startY: Int = 0
   pill.setOnTouchListener((v: View, ev: MotionEvent): boolean => {
     const action = ev.getAction()
     if (action == MotionEvent.ACTION_DOWN) {
@@ -179,10 +183,10 @@ function mountFloatingPet(ctx: Context, mood: PetMood): void {
       return true
     }
     if (action == MotionEvent.ACTION_MOVE) {
-      const dx = (ev.getRawX().toDouble() - downX).toInt()
-      const dy = (ev.getRawY().toDouble() - downY).toInt()
-      params.x = startX - dx
-      params.y = startY + dy
+      const dx: Int = (ev.getRawX().toDouble() - downX).toInt()
+      const dy: Int = (ev.getRawY().toDouble() - downY).toInt()
+      params.x = (startX - dx).toInt()
+      params.y = (startY + dy).toInt()
       wm.updateViewLayout(v, params)
       return true
     }
@@ -208,13 +212,16 @@ export function startFloatingPet(_skin: string, mood: PetMood): void {
 export function stopFloatingPet(): void {
   clearOverlayResultListener()
   pendingOverlayMood = null
-  if (dimRunnable != null) mainHandler.removeCallbacks(dimRunnable)
-  if (hideRunnable != null) mainHandler.removeCallbacks(hideRunnable)
+  const prevDim = dimRunnable
+  if (prevDim != null) mainHandler.removeCallbacks(prevDim)
+  const prevHide = hideRunnable
+  if (prevHide != null) mainHandler.removeCallbacks(prevHide)
   const ctx = UTSAndroid.getAppContext()
-  if (ctx != null && overlayView != null) {
+  const curView = overlayView
+  if (ctx != null && curView != null) {
     try {
       const wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-      wm.removeView(overlayView)
+      wm.removeView(curView)
     } catch (_e) {}
   }
   overlayView = null

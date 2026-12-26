@@ -132,7 +132,10 @@ function submitUri() {
 
 <style lang="scss" scoped>
 .pair-wrap {
+  flex: 1;
+  /* #ifndef APP */
   min-height: 100%;
+  /* #endif */
   background-color: #0d0f12;
   padding: 16px;
 }
@@ -180,9 +183,11 @@ function submitUri() {
   justify-content: space-between;
   margin-bottom: 4px;
 }
+/* #ifndef APP */
 .pv-row:last-child {
   margin-bottom: 0;
 }
+/* #endif */
 .pv-k {
   font-size: 12px;
   color: #768092;

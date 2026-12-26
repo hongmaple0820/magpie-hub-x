@@ -5,7 +5,7 @@
       <button class="hdr-btn" @click="goPair">+ 配对主机</button>
     </view>
 
-    <scroll-view class="body" scroll-y="true">
+    <scroll-view class="body" direction="vertical">
       <!-- 1. 本机移动端 HUD 与桌宠（独立于远程电脑） -->
       <view class="mh-card">
         <view class="row-between card-head">
@@ -373,5 +373,5 @@ function onDeleteNote(id: string) {
 .chk-box.checked { background-color: #2bc4d8; border-color: #2bc4d8; }
 .pin-dot { width: 6px; height: 6px; border-radius: 3px; background-color: #2bc4d8; margin-right: 8px; flex-shrink: 0; }
 .todo-txt { font-size: 13px; color: #e4e9f2; flex: 1; }
-.todo-txt.done { text-decoration: line-through; color: #768092; }
+.todo-txt.done { text-decoration-line: line-through; color: #768092; }
 </style>

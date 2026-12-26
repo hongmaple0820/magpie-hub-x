@@ -1,115 +1,127 @@
 {
-  "name": "Magpie Hub X",
-  "appid": "__UNI__MAGPIEHUBX",
-  "description": "鹊枢 X — 跨端多 Agent 实时指挥中枢 (HUD + 灵动岛 + 桌宠小鹊 + 多 Bot 群聊 + 手环)",
-  "versionName": "0.1.0",
-  "versionCode": "100",
-  "uni-app-x": {
-    "vapor": true,
-    "vapor-default-script-lang": "ts",
-    "styleIsolationVersion": "2"
-  },
-  "app": {
-    "distribute": {
-      "android": {
-        "minSdkVersion": 28,
-        "targetSdkVersion": 35,
-        "abiFilters": [
-          "arm64-v8a",
-          "armeabi-v7a"
-        ],
-        "usesCleartextTraffic": true,
-        "permissions": [
-          "<uses-permission android:name=\"android.permission.INTERNET\"/>",
-          "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
-          "<uses-permission android:name=\"android.permission.CAMERA\"/>",
-          "<uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>",
-          "<uses-permission android:name=\"android.permission.VIBRATE\"/>",
-          "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/>",
-          "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
-          "<uses-permission android:name=\"android.permission.USE_BIOMETRIC\"/>",
-          "<uses-permission android:name=\"android.permission.USE_FINGERPRINT\"/>",
-          "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>",
-          "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING\"/>"
-        ]
-      },
-      "ios": {
-        "plist": {
-          "NSSupportsLiveActivities": true,
-          "NSMicrophoneUsageDescription": "用于语音指令与实时语音操控电脑 Agent",
-          "NSCameraUsageDescription": "用于扫描主机配对二维码及上传工作区图片",
-          "NSFaceIDUsageDescription": "用于高危命令审批前进行生物识别确认"
-        },
-        "UIBackgroundModes": [
-          "audio",
-          "remote-notification"
-        ]
-      },
-      "harmony": {
-        "distribute": {}
-      },
-      "icons": {
-        "android": {
-          "hdpi": "static/icons/android/72x72.png",
-          "xhdpi": "static/icons/android/96x96.png",
-          "xxhdpi": "static/icons/android/144x144.png",
-          "xxxhdpi": "static/icons/android/192x192.png"
-        }
-      }
-    }
-  },
-  "mp-weixin": {
-    "appid": "touristappid",
-    "setting": {
-      "urlCheck": true,
-      "es6": true,
-      "minified": true
+    "name" : "Magpie Hub X",
+    "appid" : "__UNI__590C68A",
+    "description" : "鹊枢 X — 跨端多 Agent 实时指挥中枢 (HUD + 灵动岛 + 桌宠小鹊 + 多 Bot 群聊 + 手环)",
+    "versionName" : "0.1.0",
+    "versionCode" : "100",
+    "uni-app-x" : {
+        "vapor" : true,
+        "vapor-default-script-lang" : "ts",
+        "styleIsolationVersion" : "2",
+        "vapor-render-target" : "bytecode"
     },
-    "usingComponents": true,
-    "lazyCodeLoading": "requiredComponents",
-    "requiredPrivateInfos": []
-  },
-  "web": {
-    "title": "鹊枢 X · Magpie Hub X",
-    "router": {
-      "mode": "hash"
-    }
-  },
-  "app-android": {
-    "distribute": {
-      "minSdkVersion": 28,
-      "targetSdkVersion": 35,
-      "abiFilters": [
-        "arm64-v8a",
-        "armeabi-v7a"
-      ],
-      "usesCleartextTraffic": true,
-      "permissions": [
-        "<uses-permission android:name=\"android.permission.INTERNET\"/>",
-        "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
-        "<uses-permission android:name=\"android.permission.CAMERA\"/>",
-        "<uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>",
-        "<uses-permission android:name=\"android.permission.VIBRATE\"/>",
-        "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/>",
-        "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
-        "<uses-permission android:name=\"android.permission.USE_BIOMETRIC\"/>",
-        "<uses-permission android:name=\"android.permission.USE_FINGERPRINT\"/>",
-        "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>",
-        "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING\"/>"
-      ],
-      "modules": {},
-      "icons": {
-        "hdpi": "static/icons/android/72x72.png",
-        "xhdpi": "static/icons/android/96x96.png",
-        "xxhdpi": "static/icons/android/144x144.png",
-        "xxxhdpi": "static/icons/android/192x192.png"
-      },
-      "splashScreens": {
-        "default": {
-          "backgroundColor": "#0D0F12",
-          "logo": "static/icons/android/192x192.png"
+    "app" : {
+        "distribute" : {
+            "android" : {
+                "minSdkVersion" : 28,
+                "targetSdkVersion" : 35,
+                "abiFilters" : [ "arm64-v8a", "armeabi-v7a" ],
+                "usesCleartextTraffic" : true,
+                "permissions" : [
+                    "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.CAMERA\"/>",
+                    "<uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>",
+                    "<uses-permission android:name=\"android.permission.VIBRATE\"/>",
+                    "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/>",
+                    "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
+                    "<uses-permission android:name=\"android.permission.USE_BIOMETRIC\"/>",
+                    "<uses-permission android:name=\"android.permission.USE_FINGERPRINT\"/>",
+                    "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>",
+                    "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING\"/>"
+                ]
+            },
+            "ios" : {
+                "plist" : {
+                    "NSSupportsLiveActivities" : true,
+                    "NSMicrophoneUsageDescription" : "用于语音指令与实时语音操控电脑 Agent",
+                    "NSCameraUsageDescription" : "用于扫描主机配对二维码及上传工作区图片",
+                    "NSFaceIDUsageDescription" : "用于高危命令审批前进行生物识别确认"
+                },
+                "UIBackgroundModes" : [ "audio", "remote-notification" ]
+            },
+            "harmony" : {
+                "distribute" : {}
+            },
+            "icons" : {
+                "android" : {
+                    "hdpi" : "static/icons/android/72x72.png",
+                    "xhdpi" : "static/icons/android/96x96.png",
+                    "xxhdpi" : "static/icons/android/144x144.png",
+                    "xxxhdpi" : "static/icons/android/192x192.png"
+                }
+            },
+            "modules" : {
+                "uni-ad" : {
+                    "gdt" : {},
+                    "gm-content" : {}
+                }
+            }
         }
-      }
+    },
+    "mp-weixin" : {
+        "appid" : "touristappid",
+        "setting" : {
+            "urlCheck" : true,
+            "es6" : true,
+            "minified" : true
+        },
+        "usingComponents" : true,
+        "lazyCodeLoading" : "requiredComponents",
+        "requiredPrivateInfos" : []
+    },
+    "web" : {
+        "title" : "鹊枢 X · Magpie Hub X",
+        "router" : {
+            "mode" : "hash"
+        }
+    },
+    "app-android" : {
+        "distribute" : {
+            "minSdkVersion" : 28,
+            "targetSdkVersion" : 35,
+            "abiFilters" : [ "arm64-v8a", "armeabi-v7a" ],
+            "usesCleartextTraffic" : true,
+            "permissions" : [
+                "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+                "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
+                "<uses-permission android:name=\"android.permission.CAMERA\"/>",
+                "<uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>",
+                "<uses-permission android:name=\"android.permission.VIBRATE\"/>",
+                "<uses-permission android:name=\"android.permission.SYSTEM_ALERT_WINDOW\"/>",
+                "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
+                "<uses-permission android:name=\"android.permission.USE_BIOMETRIC\"/>",
+                "<uses-permission android:name=\"android.permission.USE_FINGERPRINT\"/>",
+                "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>",
+                "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING\"/>"
+            ],
+            "modules" : {},
+            "icons" : {
+                "hdpi" : "static/icons/android/72x72.png",
+                "xhdpi" : "static/icons/android/96x96.png",
+                "xxhdpi" : "static/icons/android/144x144.png",
+                "xxxhdpi" : "static/icons/android/192x192.png"
+            },
+            "splashScreens" : {
+                "default" : {
+                    "backgroundColor" : "#0D0F12",
+                    "logo" : "static/icons/android/192x192.png"
+                }
+            }
+        }
+    },
+    "app-ios" : {
+        "distribute" : {
+            "plist" : {
+                "NSSupportsLiveActivities" : true,
+                "NSMicrophoneUsageDescription" : "用于语音指令与实时语音操控电脑 Agent",
+                "NSCameraUsageDescription" : "用于扫描主机配对二维码及上传工作区图片",
+                "NSFaceIDUsageDescription" : "用于高危命令审批前进行生物识别确认"
+            },
+            "UIBackgroundModes" : [ "audio", "remote-notification" ],
+            "modules" : {},
+            "icons" : {},
+            "splashScreens" : {}
+        }
     }
-  }
 }

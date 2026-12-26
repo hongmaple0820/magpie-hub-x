@@ -10,7 +10,7 @@
       </view>
     </view>
 
-    <scroll-view class="ws-scroll" scroll-y="true">
+    <scroll-view class="ws-scroll" direction="vertical">
       <view v-if="tab === 'files'">
         <view v-if="relDir !== '.'" class="dir-bar">
           <text class="dir-crumb">{{ relDir }}</text>
@@ -339,7 +339,9 @@ function restoreCp(cp: CheckpointItem) {
 .dir-up { font-size: 12px; font-weight: 600; color: #2bc4d8; }
 .preview-hdr { margin-bottom: 6px; }
 .file-row, .row-between { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+/* #ifndef APP */
 .file-row:last-child { border-bottom-width: 0; }
+/* #endif */
 .file-left { display: flex; flex-direction: row; align-items: center; flex: 1; min-width: 0; margin-right: 8px; }
 .kind-tag { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 12px; font-weight: 700; padding: 2px 5px; border-radius: 4px; margin-right: 8px; flex-shrink: 0; background-color: #1b1f27; color: #768092; }
 .kind-tag.dir { background-color: rgba(43,196,216,0.14); color: #2bc4d8; }

@@ -1,6 +1,6 @@
 import { UIImpactFeedbackGenerator } from 'UIKit'
 import { AVPictureInPictureController } from 'AVKit'
-import { PetMood } from '../../../../utils/protocol.uts'
+import { PetMood } from '../interface.uts'
 
 export function triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void {
   const style: UIImpactFeedbackGenerator.FeedbackStyle = kind == 'heavy'

@@ -1,4 +1,26 @@
-import { InboxItem } from '../../../utils/protocol.uts'
+export type RiskMeta = {
+  level: string
+  rank: number
+  reason: string
+  biometricRequired: boolean
+  wristAllowEnabled: boolean
+}
+
+export type InboxItem = {
+  id: string
+  ref: string
+  kind: string
+  group: string
+  at: number
+  host: string
+  sessionId?: string
+  cwd?: string
+  toolName?: string
+  reason: string
+  arguments?: string
+  blocking?: boolean
+  risk: RiskMeta
+}
 
 export interface IMagpiePushModule {
   startKeepaliveService(): void

@@ -1,4 +1,12 @@
-import { IslandState } from '../../../utils/protocol.uts'
+export type IslandState = {
+  active: boolean
+  tightestLevel: string
+  runningCount: number
+  pendingCount: number
+  headline: string
+  topAskId: string
+  topAskRiskRank: number
+}
 
 export interface IMagpieIslandModule {
   updateDynamicIsland(state: IslandState): void

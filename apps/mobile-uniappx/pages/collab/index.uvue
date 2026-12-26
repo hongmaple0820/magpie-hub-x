@@ -13,7 +13,7 @@
 
     <HostSwitcher />
 
-    <scroll-view class="body" scroll-y="true">
+    <scroll-view class="body" direction="vertical">
       <view v-if="showBotForm" class="mh-card form-card">
         <text class="form-title">新建 Bot</text>
         <input v-model="botName" class="inp" placeholder="名称，例如 ClaudeArch" />

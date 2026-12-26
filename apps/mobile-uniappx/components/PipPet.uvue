@@ -1,12 +1,12 @@
 <template>
   <view v-if="petEnabled" class="pip-perch" :style="{ opacity: hiddenOverlay ? 0.14 : 1 }">
-    <view v-if="bubbleText !== ''" class="pip-bubble" @click="onBubbleTap">
-      <text class="pip-bubble-txt">{{ bubbleText }}</text>
-    </view>
     <view class="pip-badge" :class="mood" @click="onPoke" @longpress="onLongPress">
       <view class="pip-wing"></view>
       <view class="pip-eye"></view>
       <view class="pip-state-dot" :class="mood"></view>
+    </view>
+    <view v-if="bubbleText !== ''" class="pip-bubble" @click="onBubbleTap">
+      <text class="pip-bubble-txt">{{ bubbleText }}</text>
     </view>
   </view>
 </template>
@@ -125,7 +125,6 @@ function onLongPress() {
   background-color: #f43f5e;
 }
 .pip-bubble {
-  order: 2;
   background-color: #1b1f27;
   border: 1px solid rgba(43, 196, 216, 0.28);
   border-radius: 999px;

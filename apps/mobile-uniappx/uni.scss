@@ -30,9 +30,11 @@ $radius-lg: 14px;
 $radius-md: 10px;
 $radius-sm: 7px;
 
+/* #ifndef APP */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+/* #endif */
 
 .mh-card {
   background-color: $obsidian-surface;

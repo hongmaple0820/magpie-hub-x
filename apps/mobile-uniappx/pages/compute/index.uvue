@@ -16,7 +16,7 @@
       <text class="seg-item" :class="{ on: tab === 'usage' }" @click="tab = 'usage'">用量花费</text>
     </view>
 
-    <scroll-view class="body" scroll-y="true">
+    <scroll-view class="body" direction="vertical">
       <!-- ── 独立情报与 8 家重置监控（零 PC 依赖，离线/未配对依然可用） ── -->
       <view v-if="tab === 'intel'">
         <view class="bar-row">
@@ -377,10 +377,14 @@ function goPair() {
 .bar-fg.crit { background-color: #f43f5e; }
 .kpi-row { display: flex; flex-direction: row; }
 .kpi-box { flex: 1; margin-right: 8px; }
+/* #ifndef APP */
 .kpi-box:last-child { margin-right: 0; }
+/* #endif */
 .kpi-num { font-size: 20px; font-weight: 800; color: #2bc4d8; margin: 5px 0; }
 .tbl-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+/* #ifndef APP */
 .tbl-row:last-child { border-bottom-width: 0; }
+/* #endif */
 .tbl-name { font-size: 12px; color: #f1f4f8; flex: 1; margin-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tbl-val { font-size: 12px; color: #768092; flex-shrink: 0; }
 .reset-row { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
@@ -400,9 +404,13 @@ function goPair() {
   color: #2bc4d8;
   font-weight: 600;
 }
+/* #ifndef APP */
 .reset-row:last-child { border-bottom-width: 0; padding-bottom: 2px; }
+/* #endif */
 .hot-row { display: flex; flex-direction: row; align-items: flex-start; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+/* #ifndef APP */
 .hot-row:last-child { border-bottom-width: 0; }
+/* #endif */
 .hot-rank { width: 20px; font-size: 12px; font-weight: 800; color: #2bc4d8; flex-shrink: 0; }
 .hot-title { flex: 1; font-size: 12px; color: #e4e9f2; line-height: 1.45; }
 </style>

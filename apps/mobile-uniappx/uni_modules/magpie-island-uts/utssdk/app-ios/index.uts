@@ -1,4 +1,4 @@
-import { IslandState } from '../../../../utils/protocol.uts'
+import { IslandState } from '../interface.uts'
 #if canImport(ActivityKit)
 import { Activity, ActivityAuthorizationInfo, ActivityContent } from 'ActivityKit'
 #endif

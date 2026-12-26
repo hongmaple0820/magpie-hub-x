@@ -1,4 +1,4 @@
-import { PetMood } from '../../../utils/protocol.uts'
+export type PetMood = 'idle' | 'sleep' | 'working' | 'waiting' | 'happy' | 'alert'
 
 export interface IMagpiePetModule {
   triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void
