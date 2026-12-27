@@ -1,4 +1,4 @@
-import { IslandState } from '../interface.uts'
+import { IslandOemProfile, IslandState } from '../interface.uts'
 #if canImport(ActivityKit)
 import { Activity, ActivityAuthorizationInfo, ActivityContent } from 'ActivityKit'
 #endif
@@ -11,10 +11,25 @@ struct MagpieIslandAttributes: ActivityAttributes {
     var runningCount: Int
     var pendingCount: Int
     var tightestLevel: String
+    var agentsBrief: String
+    var tokenBrief: String
+    var quotaBrief: String
+    var resetBrief: String
   }
   var hostLabel: String
 }
 #endif
+
+export function getIslandOemProfile(): IslandOemProfile {
+  return {
+    oemId: 'apple',
+    brand: 'Apple',
+    nativeName: 'Apple 灵动岛',
+    apiStandard: 'iOS ActivityKit Dynamic Island (Compact / Minimal / Expanded)',
+    supportsNativeCapsule: true,
+    supportsOverlayCutout: false,
+  }
+}
 
 export function updateDynamicIsland(state: IslandState): void {
   if (!state.active) {
@@ -29,8 +44,13 @@ export function updateDynamicIsland(state: IslandState): void {
       runningCount: Int(state.runningCount),
       pendingCount: Int(state.pendingCount),
       tightestLevel: state.tightestLevel,
+      agentsBrief: String(state.agentsBrief.prefix(24)),
+      tokenBrief: String(state.tokenBrief.prefix(28)),
+      quotaBrief: String(state.quotaBrief.prefix(28)),
+      resetBrief: String(state.resetBrief.prefix(48)),
     )
-    const content = ActivityContent(state: contentState, staleDate: nil)
+    const relevance: Double = state.pendingCount > 0 ? 100.0 : (state.runningCount > 0 ? 60.0 : 20.0)
+    const content = ActivityContent(state: contentState, staleDate: nil, relevanceScore: relevance)
     const existing = Activity<MagpieIslandAttributes>.activities
     if let act = existing.first {
       Task { await act.update(content) }

@@ -1,7 +1,18 @@
 import { liveViewManager } from '@kit.LiveViewKit'
-import { IslandState } from '../interface.uts'
+import { IslandOemProfile, IslandState } from '../interface.uts'
 
 const LIVE_VIEW_ID = 43101
+
+export function getIslandOemProfile(): IslandOemProfile {
+  return {
+    oemId: 'harmony',
+    brand: 'HUAWEI',
+    nativeName: '鸿蒙实况窗',
+    apiStandard: 'HarmonyOS NEXT Live View Kit (Capsule + Card)',
+    supportsNativeCapsule: true,
+    supportsOverlayCutout: false,
+  }
+}
 
 export function updateDynamicIsland(state: IslandState): void {
   if (!state.active) {
@@ -9,15 +20,27 @@ export function updateDynamicIsland(state: IslandState): void {
     return
   }
   try {
-    const title = state.pendingCount > 0 ? `待批 ${state.pendingCount}` : `运行 ${state.runningCount}`
+    const isWarn = state.pendingCount > 0
+    const title = isWarn ? `待批 ${state.pendingCount}` : (state.runningCount > 0 ? `运行 ${state.runningCount}` : '鹊枢在线')
+    const accentBg = isWarn ? '#B86B08' : '#0E6E7D'
     const view: liveViewManager.LiveView = {
       id: LIVE_VIEW_ID,
       event: 'AGENT_STATUS',
       liveViewData: {
         primary: {
           title,
-          content: [{ text: state.headline.slice(0, 64) }],
+          content: [
+            { text: state.headline.slice(0, 64) },
+            ...(state.tokenBrief != '' ? [{ text: `${state.tokenBrief} · ${state.quotaBrief}` }] : []),
+          ],
           keepTime: 0,
+        },
+        capsule: {
+          type: liveViewManager.CapsuleType.CAPSULE_TYPE_TEXT,
+          status: 1,
+          title,
+          backgroundColor: accentBg,
+          titleColor: '#FFFFFF',
         },
       },
     }

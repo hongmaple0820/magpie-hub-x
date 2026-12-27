@@ -1,12 +1,34 @@
 import Notification from 'android.app.Notification'
 import NotificationChannel from 'android.app.NotificationChannel'
 import NotificationManager from 'android.app.NotificationManager'
+import PendingIntent from 'android.app.PendingIntent'
 import Context from 'android.content.Context'
+import Intent from 'android.content.Intent'
+import PixelFormat from 'android.graphics.PixelFormat'
+import Typeface from 'android.graphics.Typeface'
+import GradientDrawable from 'android.graphics.drawable.GradientDrawable'
 import Build from 'android.os.Build'
-import { IslandState } from '../interface.uts'
+import Bundle from 'android.os.Bundle'
+import Settings from 'android.provider.Settings'
+import Gravity from 'android.view.Gravity'
+import View from 'android.view.View'
+import WindowManager from 'android.view.WindowManager'
+import LinearLayout from 'android.widget.LinearLayout'
+import TextView from 'android.widget.TextView'
+import { IslandOemProfile, IslandState } from '../interface.uts'
 
 const CHANNEL_ID = 'magpie_live_island'
 const NOTIF_ID: Int = 43101
+
+let islandOverlayRoot: LinearLayout | null = null
+let islandOverlayParams: WindowManager.LayoutParams | null = null
+let islandExpanded = false
+let lastIslandState: IslandState | null = null
+
+function dpToPx(ctx: Context, dp: number): Int {
+  const density = ctx.getResources().getDisplayMetrics().density.toDouble()
+  return Math.round(dp * density).toInt()
+}
 
 function getManager(): NotificationManager | null {
   const ctx = UTSAndroid.getAppContext()
@@ -14,45 +36,419 @@ function getManager(): NotificationManager | null {
   return ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 }
 
+export function getIslandOemProfile(): IslandOemProfile {
+  const manu = (Build.MANUFACTURER ?? '').toLowerCase()
+  const brand = (Build.BRAND ?? '').toLowerCase()
+  const combined = manu + ' ' + brand
+
+  if (combined.includes('xiaomi') || combined.includes('redmi') || combined.includes('poco')) {
+    return {
+      oemId: 'hyperos',
+      brand: 'Xiaomi / Redmi',
+      nativeName: '小米澎湃 超级岛',
+      apiStandard: 'HyperOS Focus Notification (miui.focus.*) + Android Live Updates',
+      supportsNativeCapsule: true,
+      supportsOverlayCutout: true,
+    }
+  }
+  if (combined.includes('huawei')) {
+    return {
+      oemId: 'harmony',
+      brand: 'HUAWEI',
+      nativeName: '华为 实况窗',
+      apiStandard: 'HarmonyOS Live View / Capsule',
+      supportsNativeCapsule: true,
+      supportsOverlayCutout: true,
+    }
+  }
+  if (combined.includes('honor')) {
+    return {
+      oemId: 'magicos',
+      brand: 'HONOR',
+      nativeName: '荣耀 灵动胶囊',
+      apiStandard: 'MagicOS Magic Capsule',
+      supportsNativeCapsule: true,
+      supportsOverlayCutout: true,
+    }
+  }
+  if (combined.includes('oppo') || combined.includes('oneplus') || combined.includes('realme')) {
+    return {
+      oemId: 'coloros',
+      brand: 'OPPO / OnePlus',
+      nativeName: 'ColorOS 流体云',
+      apiStandard: 'ColorOS Fluid Cloud (oplus.seedling)',
+      supportsNativeCapsule: true,
+      supportsOverlayCutout: true,
+    }
+  }
+  if (combined.includes('vivo') || combined.includes('iqoo')) {
+    return {
+      oemId: 'originos',
+      brand: 'vivo / iQOO',
+      nativeName: 'OriginOS 原子岛',
+      apiStandard: 'OriginOS Atomic Island',
+      supportsNativeCapsule: true,
+      supportsOverlayCutout: true,
+    }
+  }
+  if (combined.includes('samsung')) {
+    return {
+      oemId: 'oneui',
+      brand: 'Samsung',
+      nativeName: 'One UI Now Bar',
+      apiStandard: 'Android 16 Live Updates / Now Bar',
+      supportsNativeCapsule: Build.VERSION.SDK_INT >= 35,
+      supportsOverlayCutout: true,
+    }
+  }
+  return {
+    oemId: 'android16',
+    brand: Build.MANUFACTURER ?? 'Android',
+    nativeName: 'Android 实时实况窗',
+    apiStandard: 'Android 16 Promoted Ongoing Live Updates',
+    supportsNativeCapsule: Build.VERSION.SDK_INT >= 36,
+    supportsOverlayCutout: true,
+  }
+}
+
+function escapeJsonText(raw: string): string {
+  return raw
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, ' ')
+    .replace(/\r/g, ' ')
+}
+
+function buildHyperOsFocusParam(title: string, content: string, chipText: string, accentHex: string): string {
+  const safeTitle = escapeJsonText(title.slice(0, 28))
+  const safeContent = escapeJsonText(content.slice(0, 56))
+  const safeChip = escapeJsonText(chipText.slice(0, 10))
+  return `{"param_v2":{"business":"magpie_hud","ticker":"${safeChip}","aodTitle":"${safeTitle}","enableFloat":false,"updatable":true,"baseInfo":{"type":1,"title":"${safeTitle}","content":"${safeContent}","colorTitle":"#F1F4F8","colorContent":"#C5CCD8"},"island":{"islandProperty":1,"bigIslandArea":{"imageTextInfoLeft":{"type":1,"textInfo":{"title":"鹊枢","showHighlightColor":true}},"sameWidthDigitInfo":{"digit":"${safeChip}","showHighlightColor":true}},"smallIslandArea":{"combinePicInfo":{"title":"${safeChip}"}}},"highlightInfo":{"title":"${safeChip}","subContent":"${safeTitle}","colorTitle":"${accentHex}"}}}`
+}
+
+function openHostApp(ctx: Context): void {
+  try {
+    const launch = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName())
+    if (launch != null) {
+      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      ctx.startActivity(launch)
+    }
+  } catch (_e) {}
+}
+
+function removeIslandOverlay(): void {
+  const ctx = UTSAndroid.getAppContext()
+  const cur = islandOverlayRoot
+  if (ctx != null && cur != null) {
+    try {
+      const wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+      wm.removeView(cur)
+    } catch (_e) {}
+  }
+  islandOverlayRoot = null
+  islandOverlayParams = null
+  islandExpanded = false
+}
+
+function renderIslandOverlayContent(ctx: Context, root: LinearLayout, state: IslandState): void {
+  root.removeAllViews()
+  const isWarn = state.pendingCount > 0
+  const isRun = state.runningCount > 0
+  const accentColor: Int = isWarn
+    ? 0xFFF59E0B.toInt()
+    : (isRun ? 0xFF2DD4A0.toInt() : 0xFF2BC4D8.toInt())
+  const strokeColor: Int = isWarn
+    ? 0xAAF59E0B.toInt()
+    : (isRun ? 0x882DD4A0.toInt() : 0x662BC4D8.toInt())
+
+  const bg = new GradientDrawable()
+  bg.setColor(0xF505070B.toInt())
+  bg.setCornerRadius(dpToPx(ctx, islandExpanded ? 24 : 20).toFloat())
+  bg.setStroke(dpToPx(ctx, 1), strokeColor)
+  root.setBackground(bg)
+
+  const padH: Int = dpToPx(ctx, islandExpanded ? 14 : 12)
+  const padV: Int = dpToPx(ctx, islandExpanded ? 12 : 6)
+  root.setPadding(padH, padV, padH, padV)
+
+  // Compact header bar (always visible, hugs camera punch-hole)
+  const header = new LinearLayout(ctx)
+  header.setOrientation(LinearLayout.HORIZONTAL)
+  header.setGravity(Gravity.CENTER_VERTICAL)
+
+  const dot = new View(ctx)
+  const dotBg = new GradientDrawable()
+  dotBg.setShape(GradientDrawable.OVAL)
+  dotBg.setColor(accentColor)
+  dot.setBackground(dotBg)
+  const dotSz: Int = dpToPx(ctx, 7)
+  const dotLp = new LinearLayout.LayoutParams(dotSz, dotSz)
+  dotLp.rightMargin = dpToPx(ctx, 6)
+  header.addView(dot, dotLp)
+
+  const leftTxt = new TextView(ctx)
+  const agentsText = state.agentsBrief != '' ? state.agentsBrief : '鹊枢'
+  leftTxt.setText(agentsText)
+  leftTxt.setTextSize(11.5.toFloat())
+  leftTxt.setTextColor(0xFFF1F4F8.toInt())
+  leftTxt.setTypeface(Typeface.DEFAULT_BOLD)
+  header.addView(leftTxt)
+
+  // Center hardware camera punch-hole bridge spacer
+  const bridge = new View(ctx)
+  const bridgeW: Int = dpToPx(ctx, islandExpanded ? 16 : 56)
+  const bridgeLp = new LinearLayout.LayoutParams(bridgeW, dpToPx(ctx, 18))
+  bridgeLp.weight = islandExpanded ? 1.0.toFloat() : 0.0.toFloat()
+  header.addView(bridge, bridgeLp)
+
+  const rightBadge = new TextView(ctx)
+  const chipLabel = isWarn
+    ? `待批 ${state.pendingCount}`
+    : (isRun ? `运行 ${state.runningCount}` : '在线')
+  rightBadge.setText(chipLabel)
+  rightBadge.setTextSize(11.0.toFloat())
+  rightBadge.setTextColor(accentColor)
+  rightBadge.setTypeface(Typeface.DEFAULT_BOLD)
+  header.addView(rightBadge)
+
+  root.addView(header, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+  if (islandExpanded) {
+    // Expanded Dynamic Island card body (mirroring PC HUD drawer, zero blind-approval buttons)
+    const headline = new TextView(ctx)
+    headline.setText(state.headline.slice(0, 64))
+    headline.setTextSize(13.0.toFloat())
+    headline.setTextColor(0xFFF1F4F8.toInt())
+    headline.setTypeface(Typeface.DEFAULT_BOLD)
+    const hlLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    hlLp.topMargin = dpToPx(ctx, 8)
+    root.addView(headline, hlLp)
+
+    if (state.tokenBrief != '' || state.quotaBrief != '') {
+      const statsRow = new LinearLayout(ctx)
+      statsRow.setOrientation(LinearLayout.HORIZONTAL)
+      const stLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+      stLp.topMargin = dpToPx(ctx, 8)
+
+      const tBox = new TextView(ctx)
+      tBox.setText(`24h Token\n${state.tokenBrief != '' ? state.tokenBrief : '—'}`)
+      tBox.setTextSize(11.0.toFloat())
+      tBox.setTextColor(0xFFC5CCD8.toInt())
+      const tBg = new GradientDrawable()
+      tBg.setColor(0xFF14171D.toInt())
+      tBg.setCornerRadius(dpToPx(ctx, 10).toFloat())
+      tBox.setBackground(tBg)
+      tBox.setPadding(dpToPx(ctx, 9), dpToPx(ctx, 6), dpToPx(ctx, 9), dpToPx(ctx, 6))
+      const tLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0.toFloat())
+      tLp.rightMargin = dpToPx(ctx, 6)
+      statsRow.addView(tBox, tLp)
+
+      const qBox = new TextView(ctx)
+      qBox.setText(`额度健康\n${state.quotaBrief != '' ? state.quotaBrief : '正常'}`)
+      qBox.setTextSize(11.0.toFloat())
+      qBox.setTextColor(0xFFC5CCD8.toInt())
+      const qBg = new GradientDrawable()
+      qBg.setColor(0xFF14171D.toInt())
+      qBg.setCornerRadius(dpToPx(ctx, 10).toFloat())
+      qBox.setBackground(qBg)
+      qBox.setPadding(dpToPx(ctx, 9), dpToPx(ctx, 6), dpToPx(ctx, 9), dpToPx(ctx, 6))
+      const qLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0.toFloat())
+      statsRow.addView(qBox, qLp)
+
+      root.addView(statsRow, stLp)
+    }
+
+    if (state.resetBrief != '') {
+      const resetTv = new TextView(ctx)
+      resetTv.setText(state.resetBrief.slice(0, 48))
+      resetTv.setTextSize(11.0.toFloat())
+      resetTv.setTextColor(0xFF2BC4D8.toInt())
+      const rLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+      rLp.topMargin = dpToPx(ctx, 6)
+      root.addView(resetTv, rLp)
+    }
+
+    const footer = new LinearLayout(ctx)
+    footer.setOrientation(LinearLayout.HORIZONTAL)
+    footer.setGravity(Gravity.END)
+    const fLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    fLp.topMargin = dpToPx(ctx, 10)
+
+    const openBtn = new TextView(ctx)
+    openBtn.setText(isWarn ? '进 App 核验审批' : '打开鹊枢指挥台')
+    openBtn.setTextSize(11.5.toFloat())
+    openBtn.setTextColor(0xFF061317.toInt())
+    openBtn.setTypeface(Typeface.DEFAULT_BOLD)
+    const oBg = new GradientDrawable()
+    oBg.setColor(accentColor)
+    oBg.setCornerRadius(dpToPx(ctx, 99).toFloat())
+    openBtn.setBackground(oBg)
+    openBtn.setPadding(dpToPx(ctx, 12), dpToPx(ctx, 5), dpToPx(ctx, 12), dpToPx(ctx, 5))
+    openBtn.setOnClickListener((_v: View) => {
+      islandExpanded = false
+      const curState = lastIslandState
+      if (curState != null) syncIslandOverlay(ctx, curState)
+      openHostApp(ctx)
+    })
+    footer.addView(openBtn)
+    root.addView(footer, fLp)
+  }
+}
+
+function syncIslandOverlay(ctx: Context, state: IslandState): void {
+  if (!state.overlayMode || !state.active) {
+    removeIslandOverlay()
+    return
+  }
+  if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(ctx)) {
+    return
+  }
+  const wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+  const targetWidth: Int = islandExpanded ? dpToPx(ctx, 336) : WindowManager.LayoutParams.WRAP_CONTENT
+
+  const existingRoot = islandOverlayRoot
+  const existingParams = islandOverlayParams
+  if (existingRoot != null && existingParams != null) {
+    existingParams.width = targetWidth
+    renderIslandOverlayContent(ctx, existingRoot, state)
+    try { wm.updateViewLayout(existingRoot, existingParams) } catch (_e) {}
+    return
+  }
+
+  const root = new LinearLayout(ctx)
+  root.setOrientation(LinearLayout.VERTICAL)
+  root.setOnClickListener((_v: View) => {
+    islandExpanded = !islandExpanded
+    const cur = lastIslandState
+    if (cur != null) syncIslandOverlay(ctx, cur)
+  })
+  renderIslandOverlayContent(ctx, root, state)
+
+  const layoutType: Int = Build.VERSION.SDK_INT >= 26
+    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+    : WindowManager.LayoutParams.TYPE_PHONE
+  const params = new WindowManager.LayoutParams(
+    targetWidth,
+    WindowManager.LayoutParams.WRAP_CONTENT,
+    layoutType,
+    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+    PixelFormat.TRANSLUCENT,
+  )
+  params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL
+  params.y = dpToPx(ctx, 8)
+  if (Build.VERSION.SDK_INT >= 28) {
+    params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+  }
+
+  try {
+    wm.addView(root, params)
+    islandOverlayRoot = root
+    islandOverlayParams = params
+  } catch (_e) {}
+}
+
 export function updateDynamicIsland(state: IslandState): void {
   const ctx = UTSAndroid.getAppContext()
   const mgr = getManager()
   if (ctx == null || mgr == null) return
+  lastIslandState = state
   if (!state.active) {
     stopDynamicIsland()
     return
   }
 
   if (Build.VERSION.SDK_INT >= 26) {
-    const ch = new NotificationChannel(CHANNEL_ID, '鹊枢实况窗与灵动胶囊', NotificationManager.IMPORTANCE_LOW)
+    const ch = new NotificationChannel(CHANNEL_ID, '鹊枢灵动岛与实况窗', NotificationManager.IMPORTANCE_LOW)
     ch.setShowBadge(false)
+    ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC)
     mgr.createNotificationChannel(ch)
   }
 
-  const title = state.pendingCount > 0
+  const isWarn = state.pendingCount > 0
+  const isRun = state.runningCount > 0
+  const title = isWarn
     ? `待批 ${state.pendingCount} · 运行 ${state.runningCount}`
-    : `鹊枢 · ${state.runningCount} 个 Agent 工作中`
+    : (isRun ? `鹊枢 · ${state.runningCount} 个 Agent 工作中` : '鹊枢 · 主机在线就绪')
+  const shortChip = isWarn
+    ? `待批${state.pendingCount}`
+    : (isRun ? `运行${state.runningCount}` : '鹊枢')
+  const accentInt: Int = isWarn ? 0xFFF59E0B.toInt() : (isRun ? 0xFF2DD4A0.toInt() : 0xFF2BC4D8.toInt())
+  const accentHex = isWarn ? '#F59E0B' : (isRun ? '#2DD4A0' : '#2BC4D8')
+
+  const subParts: string[] = []
+  if (state.headline != '') subParts.push(state.headline.slice(0, 48))
+  if (state.tokenBrief != '') subParts.push(state.tokenBrief)
+  const contentText = subParts.join(' · ').slice(0, 80)
 
   const builder = Build.VERSION.SDK_INT >= 26
     ? new Notification.Builder(ctx, CHANNEL_ID)
     : new Notification.Builder(ctx)
 
+  const launchIntent = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName())
+  if (launchIntent != null) {
+    const pi = PendingIntent.getActivity(
+      ctx,
+      NOTIF_ID,
+      launchIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE,
+    )
+    builder.setContentIntent(pi)
+  }
+
   builder
     .setSmallIcon(ctx.getApplicationInfo().icon)
     .setContentTitle(title.slice(0, 32))
-    .setContentText(state.headline.slice(0, 64))
+    .setContentText(contentText)
+    .setCategory(Notification.CATEGORY_STATUS)
+    .setColor(accentInt)
+    .setColorized(isWarn)
+    .setShowWhen(true)
     .setOngoing(true)
     .setOnlyAlertOnce(true)
 
-  if (Build.VERSION.SDK_INT >= 36) {
-    // Android 16 Live Updates promoted ongoing metadata hook
-    builder.setColorized(state.pendingCount > 0)
+  // Major OEM Native Dynamic Island / Live Updates metadata extras
+  const extras = new Bundle()
+  // 1) Android 16 (API 36) Official Promoted Ongoing Live Updates
+  extras.putBoolean('android.requestPromotedOngoing', true)
+  extras.putCharSequence('android.shortCriticalText', shortChip)
+
+  const profile = getIslandOemProfile()
+  // 2) Xiaomi / Redmi HyperOS 超级岛 / 焦点通知
+  if (profile.oemId == 'hyperos') {
+    extras.putBoolean('miui.focus.enable', true)
+    extras.putString('miui.focus.ticker', shortChip)
+    extras.putString('miui.focus.param', buildHyperOsFocusParam(title, contentText, shortChip, accentHex))
+  }
+  // 3) OPPO / OnePlus ColorOS 流体云
+  if (profile.oemId == 'coloros') {
+    extras.putBoolean('oplus.seedling.capsule', true)
+    extras.putString('com.oplus.seedling.capsule_title', shortChip)
+    extras.putInt('com.oplus.seedling.capsule_bg_color', accentInt)
+    extras.putInt('com.oplus.seedling.capsule_text_color', 0xFF061317.toInt())
+  }
+  // 4) vivo / iQOO OriginOS 原子岛
+  if (profile.oemId == 'originos') {
+    extras.putBoolean('vivo.island.capsule', true)
+    extras.putString('vivo.island.title', shortChip)
+    extras.putString('vivo.island.content', contentText)
+    extras.putInt('vivo.island.accent_color', accentInt)
+  }
+  // 5) Honor MagicOS 灵动胶囊
+  if (profile.oemId == 'magicos') {
+    extras.putBoolean('hw_capsule', true)
+    extras.putString('honor.capsule.title', shortChip)
+    extras.putInt('honor.capsule.bg_color', accentInt)
   }
 
+  builder.addExtras(extras)
   mgr.notify(NOTIF_ID, builder.build())
+
+  // Hardware punch-hole overlay Dynamic Island (works on any Android phone when overlay permission is granted)
+  syncIslandOverlay(ctx, state)
 }
 
 export function stopDynamicIsland(): void {
   const mgr = getManager()
   if (mgr != null) mgr.cancel(NOTIF_ID)
+  removeIslandOverlay()
 }

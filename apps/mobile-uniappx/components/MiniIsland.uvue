@@ -1,34 +1,155 @@
 <template>
-  <view v-if="enabled" class="mini-island" :class="island.tightestLevel" @click="onTap">
-    <view class="island-left">
-      <view class="island-dot" :class="{ active: island.active, warn: island.pendingCount > 0 }"></view>
-      <view v-if="activeBrands.length > 0" class="brand-pips">
-        <view
-          v-for="b in activeBrands"
-          :key="b.id"
-          class="brand-pip"
-          :style="{ backgroundColor: b.color }"
-        >
-          <text class="pip-glyph">{{ b.glyph }}</text>
+  <view v-if="enabled" class="island-host" :class="oemClass">
+    <!-- 顶部硬件挖孔风格黑曜石灵动岛（紧凑态 / 展开指挥抽屉） -->
+    <view
+      class="island-shell"
+      :class="[island.tightestLevel, oemClass, { expanded: isExpanded, urgent: island.pendingCount > 0 }]"
+    >
+      <!-- 1. 紧凑态主胶囊（左翼 Agent 品牌点 | 挖孔镜头暗区 | 右翼实时状态） -->
+      <view class="island-pill" @click="toggleExpand" @longpress="goCockpit">
+        <view class="wing-left">
+          <view class="pulse-dot" :class="{ ok: island.active && island.pendingCount === 0, warn: island.pendingCount > 0 }"></view>
+          <view v-if="activeBrands.length > 0" class="brand-stack">
+            <view
+              v-for="b in activeBrands"
+              :key="b.id"
+              class="brand-dot"
+              :style="{ backgroundColor: b.color }"
+            >
+              <text class="brand-glyph">{{ b.glyph }}</text>
+            </view>
+          </view>
+          <text v-else class="island-brand-txt">鹊枢</text>
+        </view>
+
+        <!-- 中央硬件镜头区 / 厂商语义分隔 -->
+        <view class="camera-bridge">
+          <view v-if="effectiveOem === 'apple' || effectiveOem === 'harmony'" class="camera-lens"></view>
+          <text v-else class="island-mid-txt">{{ compactMidText }}</text>
+        </view>
+
+        <view class="wing-right">
+          <view v-if="island.pendingCount > 0" class="pill-metric warn">
+            <text class="pm-txt warn tabular-nums">待批 {{ island.pendingCount }}</text>
+          </view>
+          <view v-else-if="island.runningCount > 0" class="pill-metric ok">
+            <text class="pm-txt ok tabular-nums">{{ island.runningCount }} 运行</text>
+          </view>
+          <view v-else class="pill-metric idle">
+            <text class="pm-txt idle">{{ island.active ? '在线' : '待机' }}</text>
+          </view>
+          <image
+            class="chev-ico"
+            :src="isExpanded ? '/static/ui/chevronUp-cyan.png' : '/static/ui/chevronDown.png'"
+            mode="aspectFit"
+          />
         </view>
       </view>
-    </view>
-    <text class="island-txt">{{ island.headline }}</text>
-    <view class="island-badges">
-      <text v-if="island.runningCount > 0" class="badge-run tabular-nums">{{ island.runningCount }} 运行</text>
-      <text v-if="island.pendingCount > 0" class="badge-ask tabular-nums">{{ island.pendingCount }} 待批</text>
+
+      <!-- 2. 展开态指挥抽屉（1:1 复刻 PC 端灵动岛抽屉：Agent 矩阵 + 2 列遥测 + 官方预告 + 快捷入口） -->
+      <view v-if="isExpanded" class="island-drawer">
+        <view class="drawer-head">
+          <text class="drawer-headline">{{ island.headline }}</text>
+          <text class="drawer-oem-tag">{{ oemBadgeLabel }}</text>
+        </view>
+
+        <!-- 活跃 Agent 矩阵 -->
+        <view v-if="drawerAgents.length > 0" class="drawer-agents">
+          <view
+            v-for="ag in drawerAgents"
+            :key="ag.id"
+            class="ag-chip"
+            :class="{ running: ag.running > 0, waiting: ag.waiting > 0 }"
+            @click.stop="openSessions"
+          >
+            <view class="ag-dot" :style="{ backgroundColor: ag.color }">
+              <text class="ag-glyph">{{ ag.glyph }}</text>
+            </view>
+            <text class="ag-name">{{ ag.short }}</text>
+            <text class="ag-st tabular-nums" :class="{ warn: ag.waiting > 0, ok: ag.waiting === 0 && ag.running > 0 }">
+              {{ ag.waiting > 0 ? '待批 ' + ag.waiting : (ag.running > 0 ? '运行 ' + ag.running : ag.total + ' 会话') }}
+            </text>
+          </view>
+        </view>
+
+        <!-- 2 列遥测卡：24h Token + 额度健康 -->
+        <view class="drawer-stats">
+          <view class="stat-box" @click.stop="openCompute">
+            <text class="stat-k">24h Token</text>
+            <text class="stat-v tabular-nums">{{ tokenValText }}</text>
+            <text class="stat-sub tabular-nums">{{ tokenSubText }}</text>
+          </view>
+          <view class="stat-box right" @click.stop="openCompute">
+            <text class="stat-k">{{ quotaTitleText }}</text>
+            <text class="stat-v tabular-nums" :class="quotaLevelClass">{{ quotaValText }}</text>
+            <text class="stat-sub">{{ quotaSubText }}</text>
+          </view>
+        </view>
+
+        <!-- 独立整行官方重置预告条 -->
+        <view v-if="resetNoticeText !== ''" class="drawer-notice" @click.stop="openCompute">
+          <text class="notice-tag">官方预告</text>
+          <text class="notice-txt">{{ resetNoticeText }}</text>
+        </view>
+
+        <!-- 底部快捷控制栏 -->
+        <view class="drawer-foot">
+          <view class="foot-left">
+            <text class="foot-chip" @click.stop="openVoice">语音</text>
+            <text class="foot-chip" @click.stop="openCollab">协作</text>
+            <text class="foot-chip" @click.stop="openProfile">定制</text>
+          </view>
+          <view class="foot-right">
+            <text class="foot-cta" :class="{ warn: island.pendingCount > 0 }" @click.stop="goPrimaryAction">
+              {{ island.pendingCount > 0 ? '处理待批' : '收起' }}
+            </text>
+          </view>
+        </view>
+      </view>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { hubStore } from '../stores/hub'
 import { agentBrand } from '../utils/agents'
 import type { AgentBrandMeta } from '../utils/agents'
+import { triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
 
+type DrawerAgentItem = {
+  id: string
+  short: string
+  glyph: string
+  color: string
+  running: number
+  waiting: number
+  total: number
+}
+
+const OEM_NAME_MAP: Record<string, string> = {
+  apple: 'Apple 灵动岛',
+  hyperos: '澎湃超级岛',
+  harmony: '鸿蒙实况窗',
+  coloros: 'ColorOS 流体云',
+  originos: 'OriginOS 原子岛',
+  magicos: '荣耀灵动胶囊',
+  oneui: 'One UI Now Bar',
+  android16: 'Live Updates',
+}
+
+const isExpanded = ref(false)
 const island = computed(() => hubStore.island)
 const enabled = computed(() => hubStore.localHudEnabled)
+
+const effectiveOem = computed(() => {
+  if (hubStore.islandOemStyle !== 'auto' && hubStore.islandOemStyle !== '') {
+    return hubStore.islandOemStyle
+  }
+  return hubStore.islandOemDetected || 'hyperos'
+})
+const oemClass = computed(() => `oem-${effectiveOem.value}`)
+const oemBadgeLabel = computed(() => OEM_NAME_MAP[effectiveOem.value] ?? hubStore.islandOemNativeName ?? '鹊枢灵动岛')
 
 const activeBrands = computed((): AgentBrandMeta[] => {
   const seen = new Set<string>()
@@ -41,103 +162,484 @@ const activeBrands = computed((): AgentBrandMeta[] => {
         seen.add(b.id)
         out.push(b)
       }
-      if (out.length >= 4) break
+      if (out.length >= 3) break
     }
   }
   return out
 })
 
-function onTap() {
+const drawerAgents = computed((): DrawerAgentItem[] => {
+  const map = new Map<string, DrawerAgentItem>()
+  for (let i = 0; i < hubStore.sessions.length; i++) {
+    const s = hubStore.sessions[i]
+    const b = agentBrand(s.client)
+    let cur = map.get(b.id)
+    if (cur == null) {
+      cur = { id: b.id, short: b.short, glyph: b.glyph, color: b.color, running: 0, waiting: 0, total: 0 }
+      map.set(b.id, cur)
+    }
+    cur.total += 1
+    if (s.pending || s.state === 'waiting') cur.waiting += 1
+    else if (s.state === 'running') cur.running += 1
+  }
+  const out = Array.from(map.values())
+  out.sort((a, b) => (b.waiting - a.waiting) || (b.running - a.running) || (b.total - a.total))
+  return out.slice(0, 4)
+})
+
+const compactMidText = computed(() => {
+  const h = island.value.headline || ''
+  return h.length > 14 ? h.slice(0, 14) + '…' : h
+})
+
+const tokenValText = computed(() => {
+  const u = hubStore.usage
+  if (u == null) return '—'
+  const n = u.totalTokens
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  return `${Math.round(n)}`
+})
+
+const tokenSubText = computed(() => {
+  const u = hubStore.usage
+  if (u == null) return '等待同步'
+  if (hubStore.privacyMode) return '***'
+  if (hubStore.currency === 'CNY') return `¥${(u.costUsd * 7.25).toFixed(2)}`
+  return `$${u.costUsd.toFixed(2)}`
+})
+
+const topQuota = computed(() => hubStore.quotas?.providers?.[0] ?? null)
+const quotaTitleText = computed(() => (topQuota.value != null ? `${topQuota.value.name.slice(0, 8)} 额度` : '额度健康'))
+const quotaValText = computed(() => {
+  const p = topQuota.value
+  if (p == null || p.windows.length === 0) return '正常'
+  const w = p.windows[0]
+  if (w.percent == null) return w.display || '正常'
+  const v = hubStore.quotaPolarity === 'remaining' ? Math.max(0, 100 - w.percent) : w.percent
+  return `${Math.round(v)}%`
+})
+const quotaLevelClass = computed(() => {
+  const p = topQuota.value
+  const pct = p?.windows?.[0]?.percent
+  if (pct == null) return 'ok'
+  if (pct >= 90) return 'bad'
+  if (pct >= 70) return 'warn'
+  return 'ok'
+})
+const quotaSubText = computed(() => {
+  const p = topQuota.value
+  if (p == null || p.windows.length === 0) return '8 家雷达监控'
+  return p.windows[0].name || '主窗口'
+})
+
+const resetNoticeText = computed(() => {
+  const list = hubStore.intel?.resets ?? []
+  const hit = list.find((r) => r.pendingTitle !== '')
+  if (hit != null) {
+    return `${hit.label} · ${hit.pendingWindow || hit.pendingTitle}`
+  }
+  return ''
+})
+
+function toggleExpand() {
+  triggerPetHaptic('light')
+  isExpanded.value = !isExpanded.value
+}
+
+function goCockpit() {
+  isExpanded.value = false
   uni.switchTab({ url: '/pages/cockpit/index' })
+}
+
+function goPrimaryAction() {
+  isExpanded.value = false
+  if (island.value.pendingCount > 0) {
+    uni.switchTab({ url: '/pages/cockpit/index' })
+  }
+}
+
+function openSessions() {
+  isExpanded.value = false
+  uni.switchTab({ url: '/pages/sessions/index' })
+}
+
+function openCompute() {
+  isExpanded.value = false
+  uni.switchTab({ url: '/pages/compute/index' })
+}
+
+function openCollab() {
+  isExpanded.value = false
+  uni.switchTab({ url: '/pages/collab/index' })
+}
+
+function openProfile() {
+  isExpanded.value = false
+  uni.switchTab({ url: '/pages/profile/index' })
+}
+
+function openVoice() {
+  isExpanded.value = false
+  uni.navigateTo({ url: '/pages/voice/call' })
 }
 </script>
 
 <style lang="scss" scoped>
-.mini-island {
+.island-host {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 2px 14px 8px;
+}
+
+.island-shell {
+  width: 100%;
+  background-color: #05070b;
+  border-width: 1px;
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.13);
+  border-radius: 22px;
+  padding: 6px 12px;
+}
+.island-shell.expanded {
+  border-radius: 24px;
+  padding: 10px 13px 12px;
+  border-color: rgba(43, 196, 216, 0.34);
+}
+.island-shell.ok {
+  border-color: rgba(43, 196, 216, 0.28);
+}
+.island-shell.warn,
+.island-shell.urgent {
+  border-color: rgba(245, 158, 11, 0.52);
+  background-color: #0e0c08;
+}
+
+/* 厂商原生视觉微调：Apple/鸿蒙深黑大圆角、澎湃超级岛青瓷细边、ColorOS 流体云微高亮、OriginOS 原子岛紧凑框 */
+.island-shell.oem-apple,
+.island-shell.oem-harmony {
+  background-color: #000000;
+  border-radius: 24px;
+}
+.island-shell.oem-coloros {
+  background-color: #0b0e14;
+  border-color: rgba(124, 227, 239, 0.28);
+}
+.island-shell.oem-originos {
+  border-radius: 18px;
+  background-color: #0a0d12;
+}
+.island-shell.oem-magicos {
+  border-radius: 20px;
+}
+
+.island-pill {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  background-color: #101318;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 999px;
-  padding: 7px 12px;
-  margin: 4px 16px 8px;
+  min-height: 28px;
 }
-.mini-island.ok {
-  border-color: rgba(43, 196, 216, 0.24);
-}
-.mini-island.warn {
-  border-color: rgba(245, 158, 11, 0.45);
-  background-color: rgba(245, 158, 11, 0.06);
-}
-.island-left {
+.wing-left {
   display: flex;
   flex-direction: row;
   align-items: center;
-  margin-right: 8px;
+  flex-shrink: 0;
 }
-.island-dot {
+.pulse-dot {
   width: 7px;
   height: 7px;
   border-radius: 4px;
   background-color: #556070;
   margin-right: 6px;
 }
-.island-dot.active {
+.pulse-dot.ok {
   background-color: #2dd4a0;
 }
-.island-dot.warn {
+.pulse-dot.warn {
   background-color: #f59e0b;
 }
-.brand-pips {
+.brand-stack {
   display: flex;
   flex-direction: row;
   align-items: center;
 }
-.brand-pip {
-  width: 22px; height: 22px; border-radius: 11px;
+.brand-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
   margin-right: 3px;
 }
-.pip-glyph {
+.brand-glyph {
   color: #ffffff;
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 800;
 }
-.island-txt {
+.island-brand-txt {
+  color: #f1f4f8;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.camera-bridge {
   flex: 1;
-  color: #e4e9f2;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  overflow: hidden;
+}
+.camera-lens {
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background-color: #0c1220;
+  border: 1.5px solid rgba(43, 196, 216, 0.22);
+}
+.island-mid-txt {
+  color: #c5ccd8;
   font-size: 12px;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.island-badges {
+
+.wing-right {
   display: flex;
   flex-direction: row;
   align-items: center;
-  margin-left: 6px;
+  flex-shrink: 0;
 }
-.badge-run {
+.pill-metric {
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-right: 4px;
+}
+.pill-metric.ok {
+  background-color: rgba(45, 212, 160, 0.16);
+}
+.pill-metric.warn {
+  background-color: rgba(245, 158, 11, 0.2);
+}
+.pill-metric.idle {
+  background-color: #14171d;
+}
+.pm-txt {
+  font-size: 11px;
+  font-weight: 700;
+}
+.pm-txt.ok {
   color: #2dd4a0;
-  background-color: rgba(45, 212, 160, 0.14);
-  border-radius: 999px;
-  padding: 2px 7px;
-  font-size: 12px;
-  font-weight: 700;
-  margin-left: 4px;
 }
-.badge-ask {
+.pm-txt.warn {
   color: #f59e0b;
-  background-color: rgba(245, 158, 11, 0.16);
+}
+.pm-txt.idle {
+  color: #8690a2;
+}
+.chev-ico {
+  width: 14px;
+  height: 14px;
+}
+
+/* 展开态抽屉 */
+.island-drawer {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+}
+.drawer-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.drawer-headline {
+  flex: 1;
+  color: #f1f4f8;
+  font-size: 13px;
+  font-weight: 700;
+  margin-right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drawer-oem-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: #2bc4d8;
+  background-color: rgba(43, 196, 216, 0.13);
   border-radius: 999px;
-  padding: 2px 7px;
+  padding: 2px 8px;
+}
+
+.drawer-agents {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.ag-chip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background-color: #14171d;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 4px 8px;
+  margin-right: 6px;
+  margin-bottom: 6px;
+}
+.ag-chip.running {
+  border-color: rgba(45, 212, 160, 0.4);
+}
+.ag-chip.waiting {
+  border-color: rgba(245, 158, 11, 0.48);
+}
+.ag-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 5px;
+}
+.ag-glyph {
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+}
+.ag-name {
+  color: #f1f4f8;
+  font-size: 12px;
+  font-weight: 600;
+  margin-right: 6px;
+}
+.ag-st {
+  color: #768092;
+  font-size: 11px;
+  font-weight: 600;
+}
+.ag-st.ok {
+  color: #2dd4a0;
+}
+.ag-st.warn {
+  color: #f59e0b;
+}
+
+.drawer-stats {
+  display: flex;
+  flex-direction: row;
+  margin-bottom: 8px;
+}
+.stat-box {
+  flex: 1;
+  background-color: #14171d;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 7px 9px;
+  margin-right: 6px;
+  display: flex;
+  flex-direction: column;
+}
+.stat-box.right {
+  margin-right: 0;
+}
+.stat-k {
+  font-size: 11px;
+  color: #768092;
+}
+.stat-v {
+  font-size: 15px;
+  font-weight: 800;
+  color: #f1f4f8;
+  margin-top: 2px;
+}
+.stat-v.ok {
+  color: #2dd4a0;
+}
+.stat-v.warn {
+  color: #f59e0b;
+}
+.stat-v.bad {
+  color: #f43f5e;
+}
+.stat-sub {
+  font-size: 11px;
+  color: #8690a2;
+  margin-top: 1px;
+}
+
+.drawer-notice {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background-color: rgba(43, 196, 216, 0.08);
+  border: 1px solid rgba(43, 196, 216, 0.24);
+  border-radius: 9px;
+  padding: 6px 9px;
+  margin-bottom: 8px;
+}
+.notice-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #2bc4d8;
+  margin-right: 7px;
+  flex-shrink: 0;
+}
+.notice-txt {
+  flex: 1;
+  font-size: 11px;
+  color: #e4e9f2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawer-foot {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.foot-left,
+.foot-right {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.foot-chip {
+  font-size: 12px;
+  font-weight: 600;
+  color: #c5ccd8;
+  background-color: #14171d;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  padding: 4px 10px;
+  margin-right: 6px;
+}
+.foot-cta {
   font-size: 12px;
   font-weight: 700;
-  margin-left: 4px;
+  color: #061317;
+  background-color: #2bc4d8;
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+.foot-cta.warn {
+  background-color: #f59e0b;
 }
 </style>

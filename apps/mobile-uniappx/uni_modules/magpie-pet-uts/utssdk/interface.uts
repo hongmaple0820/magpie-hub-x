@@ -3,5 +3,6 @@ export type PetMood = 'idle' | 'sleep' | 'working' | 'waiting' | 'happy' | 'aler
 export interface IMagpiePetModule {
   triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void
   startFloatingPet(skin: string, mood: PetMood): void
+  syncFloatingPet(skin: string, mood: PetMood, badgeCount: number, statusText: string): void
   stopFloatingPet(): void
 }

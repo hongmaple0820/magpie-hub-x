@@ -36,11 +36,12 @@ import type {
 } from '../utils/hub-protocol'
 import { connections, connectHost, disconnectHost, HostConnection } from '../utils/transport'
 import { fetchStandaloneIntel, loadCachedStandaloneIntel } from '../utils/intel-standalone'
-import { stopDynamicIsland, updateDynamicIsland } from '@/uni_modules/magpie-island-uts'
+import { getIslandOemProfile, stopDynamicIsland, updateDynamicIsland } from '@/uni_modules/magpie-island-uts'
 import { postApprovalNotification, startKeepaliveService } from '@/uni_modules/magpie-push-uts'
 import { pushWristDigest } from '@/uni_modules/magpie-wearable-uts'
 import { speakText, stopVoiceCapture } from '@/uni_modules/magpie-voice-uts'
-import { startFloatingPet, stopFloatingPet } from '@/uni_modules/magpie-pet-uts'
+import { startFloatingPet, stopFloatingPet, syncFloatingPet } from '@/uni_modules/magpie-pet-uts'
+import { agentBrand } from '../utils/agents'
 
 const STORAGE_HOSTS_KEY = 'magpie_hub_paired_hosts_v1'
 const STORAGE_PREFS_KEY = 'magpie_hub_prefs_v2'
@@ -72,9 +73,16 @@ export type HubState = {
   intel: IntelPayload | null
   standaloneIntel: IntelPayload
   intelLoading: boolean
-  // 手机/移动端本机 HUD 与小鹊桌宠（与远程 PC 主机 HUD/桌宠独立）
+  // 手机/移动端本机 HUD（灵动岛）与小鹊桌宠（与远程 PC 主机 HUD/桌宠独立）
   localHudEnabled: boolean
+  islandOverlayEnabled: boolean
+  islandOemStyle: string // 'auto' | 'apple' | 'hyperos' | 'harmony' | 'coloros' | 'originos' | 'magicos'
+  islandOemDetected: string
+  islandOemNativeName: string
+  islandOemApiStandard: string
   localPetEnabled: boolean
+  petSleep: boolean
+  petAffinity: number
   petMood: PetMood
   petSkin: string
   petBubble: string
@@ -96,6 +104,20 @@ export type HubState = {
 }
 
 const initialStandaloneIntel = loadCachedStandaloneIntel()
+const initialOemProfile = (() => {
+  try {
+    return getIslandOemProfile()
+  } catch (_e) {
+    return {
+      oemId: 'hyperos',
+      brand: 'Magpie HUD',
+      nativeName: '鹊枢 灵动岛',
+      apiStandard: '多端自适应灵动岛',
+      supportsNativeCapsule: false,
+      supportsOverlayCutout: false,
+    }
+  }
+})()
 
 export const hubStore = reactive<HubState>({
   hosts: [],
@@ -120,7 +142,14 @@ export const hubStore = reactive<HubState>({
   standaloneIntel: initialStandaloneIntel,
   intelLoading: false,
   localHudEnabled: true,
+  islandOverlayEnabled: false,
+  islandOemStyle: 'auto',
+  islandOemDetected: initialOemProfile.oemId,
+  islandOemNativeName: initialOemProfile.nativeName,
+  islandOemApiStandard: initialOemProfile.apiStandard,
   localPetEnabled: true,
+  petSleep: false,
+  petAffinity: 12,
   petMood: 'idle',
   petSkin: 'real',
   petBubble: '',
@@ -140,6 +169,11 @@ export const hubStore = reactive<HubState>({
     headline: '等待配对主机',
     topAskId: '',
     topAskRiskRank: 0,
+    agentsBrief: '',
+    tokenBrief: '',
+    quotaBrief: '',
+    resetBrief: '',
+    overlayMode: false,
   },
   privacyMode: false,
   currency: 'USD',
@@ -158,7 +192,11 @@ function savePrefs() {
         currency: hubStore.currency,
         quotaPolarity: hubStore.quotaPolarity,
         petSkin: hubStore.petSkin,
+        petSleep: hubStore.petSleep,
+        petAffinity: hubStore.petAffinity,
         localHudEnabled: hubStore.localHudEnabled,
+        islandOverlayEnabled: hubStore.islandOverlayEnabled,
+        islandOemStyle: hubStore.islandOemStyle,
         localPetEnabled: hubStore.localPetEnabled,
       }),
     )
@@ -178,8 +216,16 @@ function loadPrefs() {
     if (pol === 'remaining' || pol === 'used') hubStore.quotaPolarity = pol
     const skin = getStr(p, 'petSkin')
     if (skin != null && skin !== '') hubStore.petSkin = skin
+    const pSleep = getBool(p, 'petSleep')
+    if (pSleep != null) hubStore.petSleep = pSleep
+    const pAff = getNum(p, 'petAffinity')
+    if (pAff != null && pAff >= 0) hubStore.petAffinity = pAff
     const lh = getBool(p, 'localHudEnabled')
     if (lh != null) hubStore.localHudEnabled = lh
+    const ioe = getBool(p, 'islandOverlayEnabled')
+    if (ioe != null) hubStore.islandOverlayEnabled = ioe
+    const ios = getStr(p, 'islandOemStyle')
+    if (ios != null && ios !== '') hubStore.islandOemStyle = ios
     const lp = getBool(p, 'localPetEnabled')
     if (lp != null) hubStore.localPetEnabled = lp
   } catch (_e) {}
@@ -228,11 +274,37 @@ export function setLocalHudEnabled(on: boolean) {
   else stopDynamicIsland()
 }
 
+export function setIslandOverlayEnabled(on: boolean) {
+  hubStore.islandOverlayEnabled = on
+  savePrefs()
+  syncIslandAndPet()
+}
+
+export function setIslandOemStyle(style: string) {
+  hubStore.islandOemStyle = style || 'auto'
+  savePrefs()
+}
+
 export function setLocalPetEnabled(on: boolean) {
   hubStore.localPetEnabled = on
   savePrefs()
-  if (on) startFloatingPet(hubStore.petSkin, hubStore.petMood)
-  else stopFloatingPet()
+  if (on) {
+    startFloatingPet(hubStore.petSkin, hubStore.petMood)
+    syncIslandAndPet()
+  } else {
+    stopFloatingPet()
+  }
+}
+
+export function setPetSleep(sleep: boolean) {
+  hubStore.petSleep = sleep
+  savePrefs()
+  syncIslandAndPet()
+}
+
+export function addPetAffinity(delta: number = 1) {
+  hubStore.petAffinity = Math.min(999, Math.max(0, hubStore.petAffinity + delta))
+  savePrefs()
 }
 
 export function setPrivacyMode(on: boolean) {
@@ -253,9 +325,11 @@ export function toggleCurrency() {
 export function setPetSkin(skinId: string) {
   hubStore.petSkin = skinId
   savePrefs()
+  syncIslandAndPet()
 }
 
 export function resolvePetMood(inbox: InboxItem[], sessions: SessionItem[]): PetMood {
+  if (hubStore.petSleep) return 'sleep'
   if (inbox.some((i) => i.group === 'decide')) return 'waiting'
   if (inbox.some((i) => i.group === 'fix')) return 'alert'
   if (sessions.some((s) => s.state === 'running') || hubStore.activeStreams.some((s) => s.status === 'running')) return 'working'
@@ -643,10 +717,17 @@ export function recomputeScopedView() {
   syncIslandAndPet()
 }
 
+function formatCompactTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  return `${Math.round(n)}`
+}
+
 function syncIslandAndPet() {
   const decideCount = hubStore.inbox.filter((i) => i.group === 'decide').length
   const streamRunning = hubStore.activeStreams.filter((s) => s.status === 'running').length
   const runningCount = hubStore.sessions.filter((s) => s.state === 'running').length + streamRunning
+  const openTodos = hubStore.todos.filter((t) => !t.done).length
   const top = hubStore.inbox.find((i) => i.group === 'decide')
   const onlineCount = hubStore.hosts.filter((h) => h.online).length
   hubStore.petMood = resolvePetMood(hubStore.inbox, hubStore.sessions)
@@ -660,17 +741,68 @@ function syncIslandAndPet() {
   } else if (onlineCount > 0) {
     headline = onlineCount > 1 ? `${onlineCount} 台主机在线` : '主机在线 · 全部就绪'
   }
+
+  // Build compact Agent glyph brief (e.g. "CL · CX · AG")
+  const seenGlyphs: string[] = []
+  for (let i = 0; i < hubStore.sessions.length && seenGlyphs.length < 3; i++) {
+    const s = hubStore.sessions[i]
+    if (s.state === 'running' || s.pending || hubStore.sessions.length <= 3) {
+      const g = agentBrand(s.client).glyph
+      if (!seenGlyphs.includes(g)) seenGlyphs.push(g)
+    }
+  }
+  const agentsBrief = seenGlyphs.join(' · ')
+
+  let tokenBrief = ''
+  if (hubStore.usage != null && hubStore.usage.totalTokens > 0) {
+    const costTxt = hubStore.currency === 'CNY'
+      ? `¥${(hubStore.usage.costUsd * 7.25).toFixed(2)}`
+      : `$${hubStore.usage.costUsd.toFixed(2)}`
+    tokenBrief = `${formatCompactTokens(hubStore.usage.totalTokens)} · ${costTxt}`
+  }
+
+  let quotaBrief = ''
+  const firstProv = hubStore.quotas?.providers?.[0]
+  if (firstProv != null && firstProv.windows.length > 0) {
+    const w = firstProv.windows[0]
+    const pct = w.percent != null
+      ? `${Math.round(hubStore.quotaPolarity === 'remaining' ? Math.max(0, 100 - w.percent) : w.percent)}%`
+      : (w.display || '正常')
+    quotaBrief = `${firstProv.name.slice(0, 10)} ${pct}`
+  }
+
+  let resetBrief = ''
+  const pendingReset = (hubStore.intel?.resets ?? []).find((r) => r.pendingTitle !== '')
+  if (pendingReset != null) {
+    resetBrief = `官方预告 · ${pendingReset.label.slice(0, 10)} ${pendingReset.pendingWindow || pendingReset.pendingTitle}`
+  }
+
   hubStore.island = {
-    active: onlineCount > 0,
+    active: onlineCount > 0 || hubStore.islandOverlayEnabled,
     tightestLevel: decideCount > 0 ? 'warn' : (onlineCount > 0 ? 'ok' : 'idle'),
     runningCount,
     pendingCount: decideCount,
     headline,
     topAskId: top != null ? top.ref : '',
     topAskRiskRank: top != null ? top.risk.rank : 0,
+    agentsBrief,
+    tokenBrief,
+    quotaBrief,
+    resetBrief,
+    overlayMode: hubStore.islandOverlayEnabled,
   }
   if (hubStore.localHudEnabled) {
     updateDynamicIsland(hubStore.island)
+  }
+
+  const badgeCount = decideCount > 0 ? decideCount : openTodos
+  const petStatusText = decideCount > 0
+    ? `${decideCount} 项待批`
+    : (runningCount > 0
+      ? `${runningCount} 运行中`
+      : (openTodos > 0 ? `${openTodos} 项待办` : (hubStore.petSleep ? '打盹中' : '小鹊待命')))
+  if (hubStore.localPetEnabled) {
+    syncFloatingPet(hubStore.petSkin, hubStore.petMood, badgeCount, petStatusText)
   }
 }
 

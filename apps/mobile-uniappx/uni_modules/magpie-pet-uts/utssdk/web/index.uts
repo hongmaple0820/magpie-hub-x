@@ -9,4 +9,5 @@ export function triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void {
 }
 
 export function startFloatingPet(_skin: string, _mood: PetMood): void {}
+export function syncFloatingPet(_skin: string, _mood: PetMood, _badgeCount: number, _statusText: string): void {}
 export function stopFloatingPet(): void {}

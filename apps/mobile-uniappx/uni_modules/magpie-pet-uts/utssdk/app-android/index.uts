@@ -1,29 +1,60 @@
 import Context from 'android.content.Context'
 import Intent from 'android.content.Intent'
-import Uri from 'android.net.Uri'
+import Bitmap from 'android.graphics.Bitmap'
+import BitmapFactory from 'android.graphics.BitmapFactory'
+import Canvas from 'android.graphics.Canvas'
+import Paint from 'android.graphics.Paint'
+import Path from 'android.graphics.Path'
 import PixelFormat from 'android.graphics.PixelFormat'
+import RectF from 'android.graphics.RectF'
+import Typeface from 'android.graphics.Typeface'
+import GradientDrawable from 'android.graphics.drawable.GradientDrawable'
+import Uri from 'android.net.Uri'
+import Build from 'android.os.Build'
+import Handler from 'android.os.Handler'
+import Looper from 'android.os.Looper'
+import Settings from 'android.provider.Settings'
 import Gravity from 'android.view.Gravity'
 import MotionEvent from 'android.view.MotionEvent'
 import View from 'android.view.View'
 import WindowManager from 'android.view.WindowManager'
-import GradientDrawable from 'android.graphics.drawable.GradientDrawable'
-import Build from 'android.os.Build'
-import Settings from 'android.provider.Settings'
-import Handler from 'android.os.Handler'
-import Looper from 'android.os.Looper'
+import FrameLayout from 'android.widget.FrameLayout'
+import ImageView from 'android.widget.ImageView'
+import LinearLayout from 'android.widget.LinearLayout'
 import TextView from 'android.widget.TextView'
 import { PetMood } from '../interface.uts'
 
 const OVERLAY_PERMISSION_REQ_CODE: Int = 43201
 
-let overlayView: TextView | null = null
+let overlayRoot: LinearLayout | null = null
+let overlaySpriteImg: ImageView | null = null
+let overlayBadgeTv: TextView | null = null
+let overlayPillTv: TextView | null = null
 let overlayParams: WindowManager.LayoutParams | null = null
+
 const mainHandler = new Handler(Looper.getMainLooper())
 let dimRunnable: Runnable | null = null
 let hideRunnable: Runnable | null = null
+let peckRunnable: Runnable | null = null
+let peckStep1Runnable: Runnable | null = null
+let peckStep2Runnable: Runnable | null = null
+let peckStep3Runnable: Runnable | null = null
+let peckEndRunnable: Runnable | null = null
+
+let curSkin: string = 'real'
+let curMood: PetMood = 'idle'
+let curBadgeCount: number = 0
+let curStatusText: string = '待命'
+
 let overlayPromptOpen = false
+let pendingOverlaySkin: string = 'real'
 let pendingOverlayMood: PetMood | null = null
 let overlayResultCallback: ((requestCode: Int, resultCode: Int, data?: Intent) => void) | null = null
+
+function dpToPx(ctx: Context, dp: number): Int {
+  const density = ctx.getResources().getDisplayMetrics().density.toDouble()
+  return Math.round(dp * density).toInt()
+}
 
 export function triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void {
   uni.vibrateShort({ type: kind })
@@ -38,21 +69,256 @@ function clearOverlayResultListener(): void {
   }
 }
 
-function scheduleIdleFade(view: TextView): void {
+function cancelPeckLoop(): void {
+  const r0 = peckRunnable
+  if (r0 != null) mainHandler.removeCallbacks(r0)
+  const r1 = peckStep1Runnable
+  if (r1 != null) mainHandler.removeCallbacks(r1)
+  const r2 = peckStep2Runnable
+  if (r2 != null) mainHandler.removeCallbacks(r2)
+  const r3 = peckStep3Runnable
+  if (r3 != null) mainHandler.removeCallbacks(r3)
+  const r4 = peckEndRunnable
+  if (r4 != null) mainHandler.removeCallbacks(r4)
+  peckRunnable = null
+  peckStep1Runnable = null
+  peckStep2Runnable = null
+  peckStep3Runnable = null
+  peckEndRunnable = null
+  const img = overlaySpriteImg
+  if (img != null) {
+    img.setRotation(0.0.toFloat())
+    img.setTranslationY(0.0.toFloat())
+  }
+}
+
+function schedulePeckLoop(ctx: Context): void {
+  cancelPeckLoop()
+  if (curSkin != 'real' || curMood != 'idle' || overlaySpriteImg == null) return
+  const delayMs: Long = (7500 + Math.floor(Math.random() * 8000)).toLong()
+  const nextPeck = new Runnable(() => {
+    const img = overlaySpriteImg
+    if (img == null || curSkin != 'real' || curMood != 'idle') return
+    img.setPivotX((img.width * 0.48).toFloat())
+    img.setPivotY((img.height * 0.84).toFloat())
+    const dipPx = dpToPx(ctx, 5).toFloat()
+
+    // Two crisp natural magpie pecks + return
+    img.animate().rotation((-20.0).toFloat()).translationY(dipPx).setDuration(190).start()
+    const s1 = new Runnable(() => {
+      const i1 = overlaySpriteImg
+      if (i1 != null) i1.animate().rotation((-8.0).toFloat()).translationY((dipPx * 0.35).toFloat()).setDuration(140).start()
+    })
+    const s2 = new Runnable(() => {
+      const i2 = overlaySpriteImg
+      if (i2 != null) i2.animate().rotation((-23.0).toFloat()).translationY((dipPx * 1.1).toFloat()).setDuration(170).start()
+    })
+    const s3 = new Runnable(() => {
+      const i3 = overlaySpriteImg
+      if (i3 != null) i3.animate().rotation((4.0).toFloat()).translationY(0.0.toFloat()).setDuration(220).start()
+    })
+    const sEnd = new Runnable(() => {
+      const i4 = overlaySpriteImg
+      if (i4 != null) i4.animate().rotation(0.0.toFloat()).translationY(0.0.toFloat()).setDuration(180).start()
+      schedulePeckLoop(ctx)
+    })
+    peckStep1Runnable = s1
+    peckStep2Runnable = s2
+    peckStep3Runnable = s3
+    peckEndRunnable = sEnd
+    mainHandler.postDelayed(s1, 220)
+    mainHandler.postDelayed(s2, 390)
+    mainHandler.postDelayed(s3, 600)
+    mainHandler.postDelayed(sEnd, 860)
+  })
+  peckRunnable = nextPeck
+  mainHandler.postDelayed(nextPeck, delayMs)
+}
+
+function scheduleIdleFade(view: View): void {
   const prevDim = dimRunnable
   if (prevDim != null) mainHandler.removeCallbacks(prevDim)
   const prevHide = hideRunnable
   if (prevHide != null) mainHandler.removeCallbacks(prevHide)
   view.setAlpha(1.0.toFloat())
-  const nextDim = new Runnable(() => { view.setAlpha(0.6.toFloat()) })
+  view.setTranslationX(0.0.toFloat())
+  const nextDim = new Runnable(() => { view.setAlpha(0.76.toFloat()) })
   const nextHide = new Runnable(() => {
-    view.setAlpha(0.45.toFloat())
-    view.setTranslationX((view.width * 0.45).toFloat())
+    view.setAlpha(0.58.toFloat())
+    view.setTranslationX((view.width * 0.28).toFloat())
   })
   dimRunnable = nextDim
   hideRunnable = nextHide
-  mainHandler.postDelayed(nextDim, 10_000)
-  mainHandler.postDelayed(nextHide, 30_000)
+  mainHandler.postDelayed(nextDim, 14_000)
+  mainHandler.postDelayed(nextHide, 38_000)
+}
+
+function loadBundledPetBitmap(ctx: Context, skin: string, mood: PetMood): Bitmap | null {
+  const safeSkin = skin == 'cyber' || skin == 'mecha' || skin == 'ink' || skin == 'spirit' || skin == 'pixel' ? skin : 'real'
+  const fileName = safeSkin == 'real'
+    ? (mood == 'working' || mood == 'waiting' || mood == 'happy' || mood == 'sleep' ? `real-${mood}.png` : 'real-idle.png')
+    : `${safeSkin}-idle.png`
+  const candidates: string[] = [
+    `apps/__UNI__590C68A/www/static/pet/${fileName}`,
+    `static/pet/${fileName}`,
+  ]
+  const am = ctx.getAssets()
+  for (let i = 0; i < candidates.length; i++) {
+    try {
+      const stream = am.open(candidates[i])
+      const bmp = BitmapFactory.decodeStream(stream)
+      stream.close()
+      if (bmp != null) return bmp
+    } catch (_e) {}
+  }
+  return null
+}
+
+/**
+ * High-fidelity native Android Canvas fallback matching PC skins.mjs (林间喜鹊 Pica pica + 5 skins).
+ */
+function renderMagpieCanvasBitmap(skin: string, mood: PetMood): Bitmap {
+  const sz: Int = 192
+  const bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
+  const c = new Canvas(bmp)
+  const p = new Paint(Paint.ANTI_ALIAS_FLAG)
+  const s = 1.5 // 128 -> 192 scale factor
+
+  const isCyber = skin == 'cyber'
+  const isInk = skin == 'ink'
+  const isMecha = skin == 'mecha'
+  const isSpirit = skin == 'spirit'
+  const isPixel = skin == 'pixel'
+  const bodyColor: Int = isInk ? 0xFFF8FAFC.toInt()
+    : (isCyber ? 0xFF18233D.toInt()
+      : (isMecha ? 0xFF132A2E.toInt()
+        : (isSpirit ? 0xFF2BC4D8.toInt()
+          : (isPixel ? 0xFF1E293B.toInt() : 0xFF111827.toInt()))))
+  const wingColor: Int = isInk ? 0xFF0E7490.toInt()
+    : (isCyber ? 0xFF38BDF8.toInt()
+      : (isMecha ? 0xFFD97706.toInt()
+        : (isSpirit ? 0xFF7CE3EF.toInt()
+          : (isPixel ? 0xFF2BC4D8.toInt() : 0xFF0284C7.toInt()))))
+
+  // 1. Ground shadow
+  p.setStyle(Paint.Style.FILL)
+  p.setColor(0x550F172A.toInt())
+  c.drawOval(new RectF((34.0 * s).toFloat(), (109.0 * s).toFloat(), (86.0 * s).toFloat(), (119.0 * s).toFloat()), p)
+
+  // 2. Long graduated iridescent tail (Magpie signature)
+  const tail = new Path()
+  tail.moveTo((74.0 * s).toFloat(), (73.0 * s).toFloat())
+  tail.lineTo((121.0 * s).toFloat(), (92.0 * s).toFloat())
+  tail.lineTo((114.0 * s).toFloat(), (101.0 * s).toFloat())
+  tail.lineTo((71.0 * s).toFloat(), (83.0 * s).toFloat())
+  tail.close()
+  p.setColor(wingColor)
+  c.drawPath(tail, p)
+
+  // 3. Slender dark legs
+  p.setStyle(Paint.Style.STROKE)
+  p.setStrokeWidth(3.4.toFloat())
+  p.setStrokeCap(Paint.Cap.ROUND)
+  p.setColor(0xFF334155.toInt())
+  c.drawLine((53.0 * s).toFloat(), (91.0 * s).toFloat(), (51.0 * s).toFloat(), (108.0 * s).toFloat(), p)
+  c.drawLine((64.0 * s).toFloat(), (90.0 * s).toFloat(), (65.0 * s).toFloat(), (107.0 * s).toFloat(), p)
+  c.drawLine((45.0 * s).toFloat(), (110.0 * s).toFloat(), (57.0 * s).toFloat(), (109.0 * s).toFloat(), p)
+  c.drawLine((59.0 * s).toFloat(), (109.0 * s).toFloat(), (71.0 * s).toFloat(), (108.0 * s).toFloat(), p)
+
+  // 4. Jet-black rounded torso
+  p.setStyle(Paint.Style.FILL)
+  p.setColor(bodyColor)
+  c.drawOval(new RectF((35.0 * s).toFloat(), (43.0 * s).toFloat(), (86.0 * s).toFloat(), (95.0 * s).toFloat()), p)
+
+  // 5. Snowy white belly + scapular shoulder patch
+  p.setColor(0xFFF8FAFC.toInt())
+  c.drawOval(new RectF((43.0 * s).toFloat(), (64.0 * s).toFloat(), (78.0 * s).toFloat(), (92.0 * s).toFloat()), p)
+  c.drawOval(new RectF((49.0 * s).toFloat(), (50.0 * s).toFloat(), (74.0 * s).toFloat(), (61.0 * s).toFloat()), p)
+
+  // 6. Iridescent folded wing
+  const wing = new Path()
+  wing.moveTo((50.0 * s).toFloat(), (56.0 * s).toFloat())
+  wing.lineTo((84.0 * s).toFloat(), (74.0 * s).toFloat())
+  wing.lineTo((62.0 * s).toFloat(), (78.0 * s).toFloat())
+  wing.close()
+  p.setColor(wingColor)
+  c.drawPath(wing, p)
+
+  // 7. Head + pointed beak
+  const hx = 43.0 * s
+  const hy = (mood == 'sleep' ? 52.0 : 44.0) * s
+  p.setColor(bodyColor)
+  c.drawCircle(hx.toFloat(), hy.toFloat(), (15.5 * s).toFloat(), p)
+
+  const beak = new Path()
+  beak.moveTo((hx - 12.0 * s).toFloat(), (hy - 2.0 * s).toFloat())
+  beak.lineTo((hx - 27.0 * s).toFloat(), (hy + 2.5 * s).toFloat())
+  beak.lineTo((hx - 12.0 * s).toFloat(), (hy + 6.5 * s).toFloat())
+  beak.close()
+  p.setColor(0xFF334155.toInt())
+  c.drawPath(beak, p)
+
+  // 8. Expressive eye
+  const ex = hx - 4.5 * s
+  const ey = hy - 1.5 * s
+  if (mood == 'sleep') {
+    p.setStyle(Paint.Style.STROKE)
+    p.setStrokeWidth(3.0.toFloat())
+    p.setColor(0xFF94A3B8.toInt())
+    c.drawLine((ex - 5.0).toFloat(), ey.toFloat(), (ex + 5.0).toFloat(), ey.toFloat(), p)
+  } else {
+    p.setStyle(Paint.Style.FILL)
+    p.setColor(0xFF020617.toInt())
+    c.drawCircle(ex.toFloat(), ey.toFloat(), (4.6 * s).toFloat(), p)
+    p.setColor(mood == 'waiting' ? 0xFFF59E0B.toInt() : (mood == 'working' ? 0xFF34D399.toInt() : 0xFF38BDF8.toInt()))
+    c.drawCircle(ex.toFloat(), ey.toFloat(), (2.8 * s).toFloat(), p)
+    p.setColor(0xFFFFFFFF.toInt())
+    c.drawCircle((ex - 1.5 * s).toFloat(), (ey - 1.5 * s).toFloat(), (1.4 * s).toFloat(), p)
+  }
+
+  return bmp
+}
+
+function updateOverlayVisuals(ctx: Context): void {
+  const img = overlaySpriteImg
+  if (img != null) {
+    const bmp = loadBundledPetBitmap(ctx, curSkin, curMood) ?? renderMagpieCanvasBitmap(curSkin, curMood)
+    img.setImageBitmap(bmp)
+  }
+
+  const badge = overlayBadgeTv
+  if (badge != null) {
+    if (curBadgeCount > 0) {
+      badge.setVisibility(View.VISIBLE)
+      badge.setText(curBadgeCount > 99 ? '99+' : `${Math.round(curBadgeCount)}`)
+      const bBg = new GradientDrawable()
+      bBg.setCornerRadius(dpToPx(ctx, 99).toFloat())
+      const isWarn = curMood == 'waiting' || curMood == 'alert'
+      bBg.setColor(isWarn ? 0xFFF59E0B.toInt() : 0xFF2BC4D8.toInt())
+      bBg.setStroke(dpToPx(ctx, 2), 0xFF0C1018.toInt())
+      badge.setBackground(bBg)
+    } else {
+      badge.setVisibility(View.GONE)
+    }
+  }
+
+  const pill = overlayPillTv
+  if (pill != null) {
+    const label = curStatusText != ''
+      ? curStatusText
+      : (curMood == 'waiting' ? '待批处理' : (curMood == 'working' ? '工作中' : (curMood == 'sleep' ? '打盹中' : '小鹊待命')))
+    pill.setText(label.slice(0, 12))
+    const pBg = new GradientDrawable()
+    pBg.setCornerRadius(dpToPx(ctx, 99).toFloat())
+    pBg.setColor(0xEB101318.toInt())
+    const strokeCol: Int = curMood == 'waiting' || curMood == 'alert'
+      ? 0xCCF59E0B.toInt()
+      : (curMood == 'working' ? 0xAA2DD4A0.toInt() : 0x882BC4D8.toInt())
+    pBg.setStroke(dpToPx(ctx, 1), strokeCol)
+    pill.setBackground(pBg)
+  }
+
+  schedulePeckLoop(ctx)
 }
 
 function launchOverlayIntent(ctx: Context, intent: Intent): boolean {
@@ -72,7 +338,8 @@ function launchOverlayIntent(ctx: Context, intent: Intent): boolean {
   }
 }
 
-function openOverlayPermissionSettings(ctx: Context, mood: PetMood): void {
+function openOverlayPermissionSettings(ctx: Context, skin: string, mood: PetMood): void {
+  pendingOverlaySkin = skin
   pendingOverlayMood = mood
   clearOverlayResultListener()
 
@@ -81,12 +348,15 @@ function openOverlayPermissionSettings(ctx: Context, mood: PetMood): void {
     const callback = (requestCode: Int, _resultCode: Int, _data?: Intent) => {
       if (requestCode != OVERLAY_PERMISSION_REQ_CODE) return
       clearOverlayResultListener()
+      const targetSkin = pendingOverlaySkin
       const targetMood = pendingOverlayMood ?? 'idle'
       pendingOverlayMood = null
       const appCtx = UTSAndroid.getAppContext()
       if (appCtx == null) return
       if (Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(appCtx)) {
-        mountFloatingPet(appCtx, targetMood)
+        curSkin = targetSkin
+        curMood = targetMood
+        mountFloatingPet(appCtx)
         uni.showToast({ title: '小鹊桌面悬浮宠已启用', icon: 'none' })
       } else {
         uni.showToast({ title: '未开启悬浮窗权限，暂无法显示小鹊桌面宠', icon: 'none' })
@@ -111,18 +381,18 @@ function openOverlayPermissionSettings(ctx: Context, mood: PetMood): void {
   }
 }
 
-function promptOverlayPermission(ctx: Context, mood: PetMood): void {
+function promptOverlayPermission(ctx: Context, skin: string, mood: PetMood): void {
   if (overlayPromptOpen) return
   overlayPromptOpen = true
   uni.showModal({
     title: '需要悬浮窗权限',
-    content: '开启「显示在其他应用的上层」后，小鹊才能在桌面伴随提示 Agent 状态。是否前往系统设置开启？',
+    content: '开启「显示在其他应用的上层」后，林间喜鹊小鹊才能在桌面伴随提示 Agent 状态。是否前往系统设置开启？',
     confirmText: '去设置',
     cancelText: '暂不开启',
     success: (res) => {
       overlayPromptOpen = false
       if (res.confirm) {
-        openOverlayPermissionSettings(ctx, mood)
+        openOverlayPermissionSettings(ctx, skin, mood)
       }
     },
     fail: () => {
@@ -132,98 +402,172 @@ function promptOverlayPermission(ctx: Context, mood: PetMood): void {
   })
 }
 
-function mountFloatingPet(ctx: Context, mood: PetMood): void {
+function openHostApp(ctx: Context): void {
+  try {
+    const launch = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName())
+    if (launch != null) {
+      launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      ctx.startActivity(launch)
+    }
+  } catch (_e) {}
+}
+
+function mountFloatingPet(ctx: Context): void {
   const wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-  if (overlayView != null) {
-    overlayView!.setText(mood == 'waiting' ? '鹊!' : mood == 'working' ? '鹊·' : '鹊')
-    scheduleIdleFade(overlayView!)
+  const existing = overlayRoot
+  if (existing != null) {
+    updateOverlayVisuals(ctx)
+    scheduleIdleFade(existing)
     return
   }
 
   // 安全围栏：App 外悬浮宠纯伴随/提示，禁止挂载任何盲批放行按钮
-  const pill = new TextView(ctx)
-  pill.setText(mood == 'waiting' ? '鹊!' : '鹊')
-  pill.setTextSize(16.0.toFloat())
-  pill.setTextColor(0xFFF1F4F8.toInt())
-  pill.setGravity(Gravity.CENTER)
-  const bg = new GradientDrawable()
-  bg.setColor(0xEB14171D.toInt())
-  bg.setCornerRadius(44.0.toFloat())
-  bg.setStroke(3, 0xFF2BC4D8.toInt())
-  pill.setBackground(bg)
+  const root = new LinearLayout(ctx)
+  root.setOrientation(LinearLayout.VERTICAL)
+  root.setGravity(Gravity.CENTER_HORIZONTAL)
 
-  const layoutType = Build.VERSION.SDK_INT >= 26
+  const spriteBox = new FrameLayout(ctx)
+  const spritePx: Int = dpToPx(ctx, 76)
+  const spriteImg = new ImageView(ctx)
+  spriteImg.setScaleType(ImageView.ScaleType.FIT_CENTER)
+  spriteBox.addView(spriteImg, new FrameLayout.LayoutParams(spritePx, spritePx))
+
+  const badgeTv = new TextView(ctx)
+  badgeTv.setTextSize(10.0.toFloat())
+  badgeTv.setTextColor(0xFF061317.toInt())
+  badgeTv.setTypeface(Typeface.DEFAULT_BOLD)
+  badgeTv.setGravity(Gravity.CENTER)
+  badgeTv.setPadding(dpToPx(ctx, 5), dpToPx(ctx, 1), dpToPx(ctx, 5), dpToPx(ctx, 1))
+  const badgeLp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dpToPx(ctx, 20))
+  badgeLp.gravity = Gravity.TOP | Gravity.START
+  spriteBox.addView(badgeTv, badgeLp)
+
+  root.addView(spriteBox, new LinearLayout.LayoutParams(spritePx, spritePx))
+
+  const pillTv = new TextView(ctx)
+  pillTv.setTextSize(10.5.toFloat())
+  pillTv.setTextColor(0xFFE4E9F2.toInt())
+  pillTv.setTypeface(Typeface.DEFAULT_BOLD)
+  pillTv.setGravity(Gravity.CENTER)
+  pillTv.setPadding(dpToPx(ctx, 9), dpToPx(ctx, 3), dpToPx(ctx, 9), dpToPx(ctx, 3))
+  const pillLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+  pillLp.topMargin = dpToPx(ctx, 2)
+  root.addView(pillTv, pillLp)
+
+  const layoutType: Int = Build.VERSION.SDK_INT >= 26
     ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
     : WindowManager.LayoutParams.TYPE_PHONE
 
   const params = new WindowManager.LayoutParams(
-    132,
-    132,
+    WindowManager.LayoutParams.WRAP_CONTENT,
+    WindowManager.LayoutParams.WRAP_CONTENT,
     layoutType,
     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
     PixelFormat.TRANSLUCENT,
   )
   params.gravity = Gravity.TOP | Gravity.END
-  params.x = 24
-  params.y = 320
+  params.x = dpToPx(ctx, 12)
+  params.y = dpToPx(ctx, 240)
 
   let downX: Double = 0.0
   let downY: Double = 0.0
   let startX: Int = 0
   let startY: Int = 0
-  pill.setOnTouchListener((v: View, ev: MotionEvent): boolean => {
+  let moved = false
+  root.setOnTouchListener((v: View, ev: MotionEvent): boolean => {
     const action = ev.getAction()
     if (action == MotionEvent.ACTION_DOWN) {
-      v.setTranslationX(0.0.toFloat())
-      scheduleIdleFade(pill)
+      cancelPeckLoop()
+      scheduleIdleFade(root)
       downX = ev.getRawX().toDouble()
       downY = ev.getRawY().toDouble()
       startX = params.x
       startY = params.y
+      moved = false
       return true
     }
     if (action == MotionEvent.ACTION_MOVE) {
       const dx: Int = (ev.getRawX().toDouble() - downX).toInt()
       const dy: Int = (ev.getRawY().toDouble() - downY).toInt()
+      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) moved = true
       params.x = (startX - dx).toInt()
       params.y = (startY + dy).toInt()
-      wm.updateViewLayout(v, params)
+      try { wm.updateViewLayout(v, params) } catch (_e) {}
+      return true
+    }
+    if (action == MotionEvent.ACTION_UP) {
+      if (!moved) {
+        triggerPetHaptic('light')
+        openHostApp(ctx)
+      }
+      schedulePeckLoop(ctx)
       return true
     }
     return false
   })
 
-  wm.addView(pill, params)
-  overlayView = pill
+  overlayRoot = root
+  overlaySpriteImg = spriteImg
+  overlayBadgeTv = badgeTv
+  overlayPillTv = pillTv
   overlayParams = params
-  scheduleIdleFade(pill)
+  updateOverlayVisuals(ctx)
+
+  try {
+    wm.addView(root, params)
+    scheduleIdleFade(root)
+  } catch (_e) {
+    overlayRoot = null
+    overlaySpriteImg = null
+    overlayBadgeTv = null
+    overlayPillTv = null
+    overlayParams = null
+  }
 }
 
-export function startFloatingPet(_skin: string, mood: PetMood): void {
+export function startFloatingPet(skin: string, mood: PetMood): void {
   const ctx = UTSAndroid.getAppContext()
   if (ctx == null) return
+  curSkin = skin != '' ? skin : 'real'
+  curMood = mood
   if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(ctx)) {
-    promptOverlayPermission(ctx, mood)
+    promptOverlayPermission(ctx, curSkin, mood)
     return
   }
-  mountFloatingPet(ctx, mood)
+  mountFloatingPet(ctx)
+}
+
+export function syncFloatingPet(skin: string, mood: PetMood, badgeCount: number, statusText: string): void {
+  const ctx = UTSAndroid.getAppContext()
+  if (ctx == null) return
+  curSkin = skin != '' ? skin : 'real'
+  curMood = mood
+  curBadgeCount = badgeCount
+  curStatusText = statusText
+  if (overlayRoot != null) {
+    updateOverlayVisuals(ctx)
+  }
 }
 
 export function stopFloatingPet(): void {
   clearOverlayResultListener()
+  cancelPeckLoop()
   pendingOverlayMood = null
   const prevDim = dimRunnable
   if (prevDim != null) mainHandler.removeCallbacks(prevDim)
   const prevHide = hideRunnable
   if (prevHide != null) mainHandler.removeCallbacks(prevHide)
   const ctx = UTSAndroid.getAppContext()
-  const curView = overlayView
+  const curView = overlayRoot
   if (ctx != null && curView != null) {
     try {
       const wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
       wm.removeView(curView)
     } catch (_e) {}
   }
-  overlayView = null
+  overlayRoot = null
+  overlaySpriteImg = null
+  overlayBadgeTv = null
+  overlayPillTv = null
   overlayParams = null
 }

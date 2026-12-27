@@ -19,4 +19,6 @@ export function startFloatingPet(_skin: string, _mood: PetMood): void {
   // 系统级画中画伴随通道就绪（禁止在系统画中画表面渲染任何盲批批准按钮）
 }
 
+export function syncFloatingPet(_skin: string, _mood: PetMood, _badgeCount: number, _statusText: string): void {}
+
 export function stopFloatingPet(): void {}

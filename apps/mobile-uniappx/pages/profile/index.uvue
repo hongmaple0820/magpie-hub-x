@@ -13,23 +13,47 @@
           <text class="meta-num">移动端自身</text>
         </view>
         <view class="setting-row">
-          <text class="sk">本机悬浮 HUD（灵动岛）</text>
+          <view class="sk-col">
+            <text class="sk">本机悬浮 HUD（灵动岛）</text>
+            <text class="sk-sub">{{ hubStore.islandOemNativeName }} · {{ hubStore.islandOemApiStandard }}</text>
+          </view>
           <switch :checked="hubStore.localHudEnabled" color="#2bc4d8" @change="onLocalHud" />
+        </view>
+        <view class="setting-row">
+          <view class="sk-col">
+            <text class="sk">系统挖孔悬浮灵动岛（App 外）</text>
+            <text class="sk-sub">贴合前置镜头，支持单点展开遥测卡片</text>
+          </view>
+          <switch :checked="hubStore.islandOverlayEnabled" color="#2bc4d8" @change="onIslandOverlay" />
+        </view>
+        <view class="oem-row">
+          <view
+            v-for="o in OEM_STYLE_OPTIONS"
+            :key="o.id"
+            class="skin-chip"
+            :class="{ on: hubStore.islandOemStyle === o.id }"
+            @click="pickOemStyle(o.id)"
+          >
+            <text class="skin-txt" :class="{ on: hubStore.islandOemStyle === o.id }">{{ o.label }}</text>
+          </view>
         </view>
         <view class="setting-row">
           <text class="sk">本机桌宠小鹊（悬浮 / 画中画）</text>
           <switch :checked="hubStore.localPetEnabled" color="#2bc4d8" @change="onLocalPet" />
         </view>
-        <view class="skin-row">
+        <view class="skin-grid">
           <view
             v-for="s in SKIN_OPTIONS"
             :key="s.id"
-            class="skin-chip"
+            class="skin-card"
             :class="{ on: hubStore.petSkin === s.id }"
             @click="pickSkin(s.id)"
           >
+            <image class="skin-thumb" :src="s.img" mode="aspectFit" />
             <text class="skin-txt" :class="{ on: hubStore.petSkin === s.id }">{{ s.label }}</text>
           </view>
+        </view>
+        <view v-if="petPacks.length > 0" class="skin-row">
           <view
             v-for="pk in petPacks"
             :key="pk.id"
@@ -184,6 +208,8 @@ import {
   removeHost,
   resolveTargetHostId,
   sendPetMessage,
+  setIslandOemStyle,
+  setIslandOverlayEnabled,
   setLocalHudEnabled,
   setLocalPetEnabled,
   setPetSkin,
@@ -194,13 +220,23 @@ import {
 } from '../../stores/hub'
 import { triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
 
+const OEM_STYLE_OPTIONS = [
+  { id: 'auto', label: '自动适配' },
+  { id: 'apple', label: 'Apple 灵动岛' },
+  { id: 'hyperos', label: '澎湃超级岛' },
+  { id: 'harmony', label: '鸿蒙实况窗' },
+  { id: 'coloros', label: '流体云' },
+  { id: 'originos', label: '原子岛' },
+  { id: 'magicos', label: '灵动胶囊' },
+]
+
 const SKIN_OPTIONS = [
-  { id: 'real', label: '林间喜鹊' },
-  { id: 'cyber', label: '赛博灵鹊' },
-  { id: 'ink', label: '水墨团鹊' },
-  { id: 'pixel', label: '像素机甲' },
-  { id: 'spirit', label: '极简星灵' },
-  { id: 'mecha', label: '星轨灵鹊' },
+  { id: 'real', label: '林间喜鹊', img: '/static/pet/real-idle.png' },
+  { id: 'cyber', label: '赛博灵鹊', img: '/static/pet/cyber-idle.png' },
+  { id: 'mecha', label: '星轨灵鹊', img: '/static/pet/mecha-idle.png' },
+  { id: 'ink', label: '水墨团鹊', img: '/static/pet/ink-idle.png' },
+  { id: 'spirit', label: '极简星灵', img: '/static/pet/spirit-idle.png' },
+  { id: 'pixel', label: '像素机甲', img: '/static/pet/pixel-idle.png' },
 ]
 
 const hosts = computed(() => hubStore.hosts)
@@ -221,6 +257,14 @@ onMounted(() => {
 
 function onLocalHud(e: UniSwitchChangeEvent) {
   setLocalHudEnabled(Boolean(e.detail.value))
+}
+
+function onIslandOverlay(e: UniSwitchChangeEvent) {
+  setIslandOverlayEnabled(Boolean(e.detail.value))
+}
+
+function pickOemStyle(id: string) {
+  setIslandOemStyle(id)
 }
 
 function onLocalPet(e: UniSwitchChangeEvent) {
@@ -350,14 +394,20 @@ function onDeleteNote(id: string) {
 .pc-chip.on { background-color: rgba(43, 196, 216, 0.16); border-color: #2bc4d8; color: #2bc4d8; font-weight: 700; }
 .op-link { font-size: 12px; font-weight: 600; color: #2bc4d8; margin-left: 10px; }
 .op-link.danger { color: #f43f5e; }
-.skin-row { display: flex; flex-direction: row; flex-wrap: wrap; margin: 10px 0 6px; }
+.skin-row, .oem-row { display: flex; flex-direction: row; flex-wrap: wrap; margin: 8px 0 4px; }
+.skin-grid { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; margin: 10px 0 4px; }
+.skin-card { width: 31.6%; background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 8px 4px; margin-bottom: 8px; display: flex; flex-direction: column; align-items: center; }
+.skin-card.on { background-color: rgba(43, 196, 216, 0.14); border-color: #2bc4d8; }
+.skin-thumb { width: 46px; height: 46px; margin-bottom: 4px; }
 .skin-chip { background-color: #0d0f12; border: 1px solid rgba(255,255,255,0.08); padding: 4px 10px; border-radius: 999px; margin-right: 6px; margin-bottom: 6px; }
 .skin-chip.on { background-color: rgba(43, 196, 216, 0.14); border-color: #2bc4d8; }
 .skin-txt { font-size: 12px; color: #768092; font-weight: 600; }
 .skin-txt.on { color: #2bc4d8; font-weight: 700; }
 .setting-row { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
 .setting-row.last { border-bottom-width: 0; padding-bottom: 2px; }
+.sk-col { display: flex; flex-direction: column; flex: 1; margin-right: 10px; }
 .sk { font-size: 13px; color: #e4e9f2; }
+.sk-sub { font-size: 11px; color: #768092; margin-top: 2px; }
 .sv { font-size: 12px; font-weight: 600; color: #2bc4d8; }
 .chat-row { display: flex; flex-direction: row; align-items: flex-start; margin-bottom: 7px; }
 .chat-role { font-size: 12px; font-weight: 700; color: #2bc4d8; width: 32px; flex-shrink: 0; }

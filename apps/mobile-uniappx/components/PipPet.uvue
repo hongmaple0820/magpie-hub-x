@@ -1,45 +1,383 @@
 <template>
-  <view v-if="petEnabled" class="pip-perch" :style="{ opacity: hiddenOverlay ? 0.14 : 1 }">
-    <view class="pip-badge" :class="mood" @click="onPoke" @longpress="onLongPress">
-      <view class="pip-wing"></view>
-      <view class="pip-eye"></view>
-      <view class="pip-state-dot" :class="mood"></view>
+  <view
+    v-if="petEnabled"
+    class="pip-root"
+    :class="[mode === 'inline' ? 'is-inline' : 'is-floating', { 'is-dim': hiddenOverlay }]"
+  >
+    <!-- 展开态：1:1 复刻 PC 端小鹊快捷指挥卡（纯图标 4 分段栏：管家 / 聊天 / 待办 / 便签） -->
+    <view v-if="cardOpen" class="pet-card">
+      <view class="pet-chead">
+        <view class="pet-ctitle-wrap">
+          <view class="pet-mood-dot" :class="mood"></view>
+          <text class="pet-btitle">{{ cardTitle }}</text>
+          <text class="pet-lv-tag tabular-nums">Lv.{{ affinityLv }}</text>
+        </view>
+
+        <!-- 4 枚纯线性图标分段控件（与 PC 端完全一致，零文字折行） -->
+        <view class="pet-tabs">
+          <view class="pet-tab" :class="{ on: activeTab === 'ops' }" @click.stop="switchTab('ops')">
+            <image
+              class="pet-tab-ico"
+              :src="activeTab === 'ops' ? '/static/ui/overview-on.png' : '/static/ui/overview.png'"
+              mode="aspectFit"
+            />
+          </view>
+          <view class="pet-tab" :class="{ on: activeTab === 'chat' }" @click.stop="switchTab('chat')">
+            <image
+              class="pet-tab-ico"
+              :src="activeTab === 'chat' ? '/static/ui/chat-on.png' : '/static/ui/chat.png'"
+              mode="aspectFit"
+            />
+          </view>
+          <view class="pet-tab" :class="{ on: activeTab === 'todos' }" @click.stop="switchTab('todos')">
+            <image
+              class="pet-tab-ico"
+              :src="activeTab === 'todos' ? '/static/ui/checklist-on.png' : '/static/ui/checklist.png'"
+              mode="aspectFit"
+            />
+            <view v-if="openTodoCount > 0" class="pet-tab-badge">
+              <text class="pet-tab-badge-txt tabular-nums">{{ openTodoCount > 99 ? '99+' : openTodoCount }}</text>
+            </view>
+          </view>
+          <view class="pet-tab" :class="{ on: activeTab === 'notes' }" @click.stop="switchTab('notes')">
+            <image
+              class="pet-tab-ico"
+              :src="activeTab === 'notes' ? '/static/ui/note-on.png' : '/static/ui/note.png'"
+              mode="aspectFit"
+            />
+          </view>
+        </view>
+
+        <view class="pet-bacts">
+          <view class="pet-ico-btn" @click.stop="cycleSkin">
+            <image class="pet-act-ico" src="/static/ui/sparkles.png" mode="aspectFit" />
+          </view>
+          <view class="pet-ico-btn" @click.stop="cardOpen = false">
+            <text class="pet-close-x">×</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- Tab 1: 管家（活跃 Agent + 2 列遥测 + 官方预告 + 休眠/收起） -->
+      <view v-if="activeTab === 'ops'" class="pet-cbody">
+        <view v-if="topAgents.length > 0" class="pet-sec">
+          <text class="pet-sec-lbl">活跃 Agent 矩阵</text>
+          <view class="pet-eng-grid">
+            <view
+              v-for="ag in topAgents"
+              :key="ag.id"
+              class="pet-eng-btn"
+              :class="{ running: ag.running > 0, waiting: ag.waiting > 0 }"
+              @click.stop="goSessions"
+            >
+              <view class="pet-eng-dot" :style="{ backgroundColor: ag.color }">
+                <text class="pet-eng-glyph">{{ ag.glyph }}</text>
+              </view>
+              <text class="pet-eng-name">{{ ag.short }}</text>
+              <text class="pet-eng-st tabular-nums" :class="{ warn: ag.waiting > 0, ok: ag.waiting === 0 && ag.running > 0 }">
+                {{ ag.waiting > 0 ? '待批' : (ag.running > 0 ? '运行' : '空闲') }}
+              </text>
+            </view>
+          </view>
+        </view>
+
+        <view class="pet-stats">
+          <view class="pet-stat-box" @click.stop="goCompute">
+            <text class="pet-stat-k">24h Token</text>
+            <text class="pet-stat-v tabular-nums">{{ tokenShort }}</text>
+            <text class="pet-stat-sub tabular-nums">{{ costShort }}</text>
+          </view>
+          <view class="pet-stat-box right" @click.stop="goCompute">
+            <text class="pet-stat-k">额度健康</text>
+            <text class="pet-stat-v tabular-nums ok">{{ quotaShort }}</text>
+            <text class="pet-stat-sub">{{ quotaWinShort }}</text>
+          </view>
+        </view>
+
+        <view v-if="resetNotice !== ''" class="pet-notice-bar" @click.stop="goCompute">
+          <text class="pet-notice-k">官方预告</text>
+          <text class="pet-notice-v">{{ resetNotice }}</text>
+        </view>
+
+        <view class="pet-cfoot">
+          <view class="pet-foot-left">
+            <text class="pet-mode-chip" @click.stop="goPair">配对主机</text>
+            <text class="pet-mode-chip" @click.stop="goProfile">工坊</text>
+          </view>
+          <view class="pet-foot-right">
+            <text class="pet-link" @click.stop="toggleSleep">{{ hubStore.petSleep ? '唤醒' : '睡觉' }}</text>
+            <text class="pet-link" @click.stop="cardOpen = false">收起</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- Tab 2: 聊天 -->
+      <view v-else-if="activeTab === 'chat'" class="pet-cbody">
+        <scroll-view class="pet-scroll-list" direction="vertical">
+          <view v-if="petChat.length === 0" class="pet-empty-txt">和小鹊说点什么：查额度、记待办、问进度</view>
+          <view v-for="m in petChat.slice(-6)" :key="m.id" class="pet-chat-item" :class="m.role">
+            <text class="pet-chat-role">{{ m.role === 'user' ? '我' : '小鹊' }}</text>
+            <text class="pet-chat-body">{{ m.content }}</text>
+          </view>
+        </scroll-view>
+        <view class="pet-inp-row">
+          <input v-model="chatDraft" class="pet-inp" placeholder="对小鹊说…" confirm-type="send" @confirm="onSendChat" />
+          <text class="pet-send-btn" @click.stop="onSendChat">{{ sendingChat ? '…' : '发送' }}</text>
+        </view>
+      </view>
+
+      <!-- Tab 3: 待办 -->
+      <view v-else-if="activeTab === 'todos'" class="pet-cbody">
+        <view class="pet-inp-row">
+          <input v-model="todoDraft" class="pet-inp" placeholder="新增待办…" confirm-type="done" @confirm="onAddTodo" />
+          <text class="pet-send-btn" @click.stop="onAddTodo">添加</text>
+        </view>
+        <scroll-view class="pet-scroll-list" direction="vertical">
+          <view v-if="todos.length === 0" class="pet-empty-txt">暂无待办，在上方快速记录</view>
+          <view v-for="td in todos.slice(0, 8)" :key="td.id" class="pet-todo-row" @click.stop="onToggleTodo(td.id)">
+            <view class="pet-chk" :class="{ on: td.done }"></view>
+            <text class="pet-todo-txt" :class="{ done: td.done }">{{ td.text }}</text>
+          </view>
+        </scroll-view>
+      </view>
+
+      <!-- Tab 4: 便签 -->
+      <view v-else class="pet-cbody">
+        <view class="pet-inp-row">
+          <input v-model="noteDraft" class="pet-inp" placeholder="随手记一条便签…" confirm-type="done" @confirm="onAddNote" />
+          <text class="pet-send-btn" @click.stop="onAddNote">保存</text>
+        </view>
+        <scroll-view class="pet-scroll-list" direction="vertical">
+          <view v-if="notes.length === 0" class="pet-empty-txt">暂无便签，随手记录灵光一闪</view>
+          <view v-for="nt in notes.slice(0, 6)" :key="nt.id" class="pet-note-row">
+            <text class="pet-note-title">{{ nt.title || nt.body }}</text>
+          </view>
+        </scroll-view>
+      </view>
     </view>
-    <view v-if="bubbleText !== ''" class="pip-bubble" @click="onBubbleTap">
-      <text class="pip-bubble-txt">{{ bubbleText }}</text>
+
+    <!-- 桌宠本体行：PC 1:1 林间喜鹊精灵 + 啄米动画 + 左上角计数角标 + 地面信息胶囊 -->
+    <view class="pet-dock-row">
+      <view v-if="bubbleText !== '' && !cardOpen" class="pet-bubble" @click.stop="onBubbleTap">
+        <text class="pet-bubble-txt">{{ bubbleText }}</text>
+      </view>
+
+      <view class="pet-sprite-unit" @click.stop="onTapPet" @longpress="onLongPress">
+        <view class="pet-sprite-wrap" :class="{ pecking: isPecking, sleeping: hubStore.petSleep }">
+          <image class="pet-sprite-img" :src="spriteSrc" mode="aspectFit" />
+          <view v-if="cornerCount > 0" class="pet-count-badge" :class="mood === 'waiting' || mood === 'alert' ? 'warn' : 'todo'">
+            <text class="pet-count-txt tabular-nums">{{ cornerCount > 99 ? '99+' : cornerCount }}</text>
+          </view>
+        </view>
+        <view class="pet-ground-pill" :class="{ warn: mood === 'waiting' || mood === 'alert', ok: mood === 'working' }">
+          <view class="pgp-dot" :class="{ warn: mood === 'waiting' || mood === 'alert', ok: mood === 'working' }"></view>
+          <text class="pgp-txt tabular-nums">{{ groundPillText }}</text>
+        </view>
+      </view>
     </view>
   </view>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { hubStore, setPetSkin } from '../stores/hub'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import {
+  addHubNote,
+  addHubTodo,
+  addPetAffinity,
+  hubStore,
+  loadPetWorkshop,
+  sendPetMessage,
+  setPetSkin,
+  setPetSleep,
+  toggleHubTodo,
+} from '../stores/hub'
+import { agentBrand } from '../utils/agents'
 import { triggerPetHaptic } from '@/uni_modules/magpie-pet-uts'
+
+type AgentRow = {
+  id: string
+  short: string
+  glyph: string
+  color: string
+  running: number
+  waiting: number
+  total: number
+}
 
 defineProps({
   hiddenOverlay: { type: Boolean, default: false },
+  mode: { type: String, default: 'floating' }, // 'floating' | 'inline'
 })
 
-const SKINS = ['real', 'cyber', 'ink', 'pixel', 'spirit', 'mecha']
-const tapCount = ref(0)
+const SKINS = ['real', 'cyber', 'mecha', 'ink', 'spirit', 'pixel']
+const SKIN_NAMES: Record<string, string> = {
+  real: '林间喜鹊',
+  cyber: '赛博灵鹊',
+  mecha: '星轨灵鹊',
+  ink: '水墨团鹊',
+  spirit: '极简星灵',
+  pixel: '像素机甲',
+}
+
+const cardOpen = ref(false)
+const activeTab = ref<'ops' | 'chat' | 'todos' | 'notes'>('ops')
+const isPecking = ref(false)
+const chatDraft = ref('')
+const sendingChat = ref(false)
+const todoDraft = ref('')
+const noteDraft = ref('')
+
+let peckIntervalTimer: ReturnType<typeof setTimeout> | null = null
+let peckResetTimer: ReturnType<typeof setTimeout> | null = null
+
 const petEnabled = computed(() => hubStore.localPetEnabled)
 const mood = computed(() => hubStore.petMood)
+const todos = computed(() => hubStore.todos)
+const notes = computed(() => hubStore.notes)
+const petChat = computed(() => hubStore.petChat)
+const openTodoCount = computed(() => hubStore.todos.filter((t) => !t.done).length)
+const pendingCount = computed(() => hubStore.inbox.filter((i) => i.group === 'decide').length)
+const runningCount = computed(() => hubStore.sessions.filter((s) => s.state === 'running').length)
+const affinityLv = computed(() => Math.max(1, Math.floor(hubStore.petAffinity / 10) + 1))
+
+const cornerCount = computed(() => (pendingCount.value > 0 ? pendingCount.value : openTodoCount.value))
+
+const groundPillText = computed(() => {
+  if (pendingCount.value > 0) return `${pendingCount.value} 项待批`
+  if (runningCount.value > 0) return `${runningCount.value} 运行中`
+  if (openTodoCount.value > 0) return `${openTodoCount.value} 项待办`
+  if (hubStore.petSleep) return '打盹中'
+  return '小鹊管家'
+})
+
+const cardTitle = computed(() => {
+  if (pendingCount.value > 0) return `待处理 · ${pendingCount.value}`
+  if (mood.value === 'working') return '小鹊值守'
+  return '小鹊管家'
+})
+
+const spriteSrc = computed(() => {
+  const skin = SKINS.includes(hubStore.petSkin) ? hubStore.petSkin : 'real'
+  if (skin === 'real') {
+    if (hubStore.petSleep || mood.value === 'sleep') return '/static/pet/real-sleep.png'
+    if (isPecking.value) return '/static/pet/real-peck.png'
+    if (mood.value === 'waiting' || mood.value === 'alert') return '/static/pet/real-waiting.png'
+    if (mood.value === 'working') return '/static/pet/real-working.png'
+    if (mood.value === 'happy') return '/static/pet/real-happy.png'
+    return '/static/pet/real-idle.png'
+  }
+  return `/static/pet/${skin}-idle.png`
+})
+
 const bubbleText = computed(() => {
   if (hubStore.petBubble !== '') return hubStore.petBubble
-  if (mood.value === 'waiting') return '有待批事项，点击前往指挥台'
-  if (mood.value === 'alert') return '有协作阻塞，点击查看'
+  if (mood.value === 'waiting') return '有待批事项，点击查看'
+  if (mood.value === 'alert') return '协作阻塞，点击处理'
   return ''
 })
 
-function onPoke() {
-  tapCount.value += 1
-  triggerPetHaptic(tapCount.value >= 3 ? 'medium' : 'light')
-  if (mood.value === 'waiting' || mood.value === 'alert') {
-    uni.switchTab({ url: '/pages/cockpit/index' })
+const topAgents = computed((): AgentRow[] => {
+  const map = new Map<string, AgentRow>()
+  for (let i = 0; i < hubStore.sessions.length; i++) {
+    const s = hubStore.sessions[i]
+    const b = agentBrand(s.client)
+    let cur = map.get(b.id)
+    if (cur == null) {
+      cur = { id: b.id, short: b.short, glyph: b.glyph, color: b.color, running: 0, waiting: 0, total: 0 }
+      map.set(b.id, cur)
+    }
+    cur.total += 1
+    if (s.pending || s.state === 'waiting') cur.waiting += 1
+    else if (s.state === 'running') cur.running += 1
+  }
+  return Array.from(map.values())
+    .sort((a, b) => (b.waiting - a.waiting) || (b.running - a.running) || (b.total - a.total))
+    .slice(0, 6)
+})
+
+const tokenShort = computed(() => {
+  const n = hubStore.usage?.totalTokens ?? 0
+  if (n <= 0) return '—'
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  return `${Math.round(n)}`
+})
+
+const costShort = computed(() => {
+  const u = hubStore.usage
+  if (u == null) return '本地+网关'
+  if (hubStore.privacyMode) return '***'
+  return hubStore.currency === 'CNY' ? `¥${(u.costUsd * 7.25).toFixed(2)}` : `$${u.costUsd.toFixed(2)}`
+})
+
+const quotaShort = computed(() => {
+  const w = hubStore.quotas?.providers?.[0]?.windows?.[0]
+  if (w == null) return '正常'
+  if (w.percent == null) return w.display || '正常'
+  const v = hubStore.quotaPolarity === 'remaining' ? Math.max(0, 100 - w.percent) : w.percent
+  return `${Math.round(v)}%`
+})
+
+const quotaWinShort = computed(() => hubStore.quotas?.providers?.[0]?.windows?.[0]?.name || '8 家监控中')
+
+const resetNotice = computed(() => {
+  const hit = (hubStore.intel?.resets ?? []).find((r) => r.pendingTitle !== '')
+  return hit != null ? `${hit.label} · ${hit.pendingWindow || hit.pendingTitle}` : ''
+})
+
+function cancelPeck() {
+  if (peckResetTimer != null) {
+    clearTimeout(peckResetTimer)
+    peckResetTimer = null
+  }
+  isPecking.value = false
+}
+
+function scheduleNextPeck() {
+  if (peckIntervalTimer != null) clearTimeout(peckIntervalTimer)
+  const delay = 7000 + Math.floor(Math.random() * 8500)
+  peckIntervalTimer = setTimeout(() => {
+    peckIntervalTimer = null
+    if (
+      petEnabled.value &&
+      (hubStore.petSkin === 'real' || !SKINS.includes(hubStore.petSkin)) &&
+      !hubStore.petSleep &&
+      !cardOpen.value &&
+      mood.value === 'idle'
+    ) {
+      isPecking.value = true
+      peckResetTimer = setTimeout(() => {
+        peckResetTimer = null
+        isPecking.value = false
+      }, 1150)
+    }
+    scheduleNextPeck()
+  }, delay)
+}
+
+onMounted(() => {
+  scheduleNextPeck()
+})
+
+onUnmounted(() => {
+  if (peckIntervalTimer != null) clearTimeout(peckIntervalTimer)
+  if (peckResetTimer != null) clearTimeout(peckResetTimer)
+})
+
+function onTapPet() {
+  cancelPeck()
+  triggerPetHaptic('light')
+  addPetAffinity(1)
+  if (hubStore.petSleep) {
+    setPetSleep(false)
+    hubStore.petBubble = '伸个懒腰，小鹊醒来啦'
+    setTimeout(() => { hubStore.petBubble = '' }, 2200)
     return
   }
-  hubStore.petBubble = tapCount.value >= 3 ? '状态稳定，随时待命' : '运行正常'
-  if (tapCount.value >= 3) tapCount.value = 0
+  cardOpen.value = !cardOpen.value
+  if (cardOpen.value) {
+    loadPetWorkshop()
+  }
 }
 
 function onBubbleTap() {
@@ -50,88 +388,540 @@ function onBubbleTap() {
   }
 }
 
+function switchTab(tab: 'ops' | 'chat' | 'todos' | 'notes') {
+  triggerPetHaptic('light')
+  activeTab.value = tab
+}
+
+function cycleSkin() {
+  const nextIdx = (SKINS.indexOf(hubStore.petSkin) + 1) % SKINS.length
+  const nextId = SKINS[nextIdx]
+  setPetSkin(nextId)
+  triggerPetHaptic('light')
+  uni.showToast({ title: `已换装「${SKIN_NAMES[nextId] ?? nextId}」`, icon: 'none' })
+}
+
+function toggleSleep() {
+  setPetSleep(!hubStore.petSleep)
+  cardOpen.value = false
+}
+
 function onLongPress() {
+  cancelPeck()
   uni.showActionSheet({
-    itemList: ['切换皮肤', '进入小鹊工坊', '收起提示'],
+    itemList: ['切换小鹊皮肤', hubStore.petSleep ? '唤醒小鹊' : '让小鹊打盹', '进入小鹊工坊', '收起气泡'],
     success: (res) => {
-      if (res.tapIndex === 0) {
-        const nextIdx = (SKINS.indexOf(hubStore.petSkin) + 1) % SKINS.length
-        setPetSkin(SKINS[nextIdx])
-        uni.showToast({ title: `已切换外观`, icon: 'none' })
-      } else if (res.tapIndex === 1) {
-        uni.switchTab({ url: '/pages/profile/index' })
-      } else if (res.tapIndex === 2) {
-        hubStore.petBubble = ''
-      }
+      if (res.tapIndex === 0) cycleSkin()
+      else if (res.tapIndex === 1) toggleSleep()
+      else if (res.tapIndex === 2) uni.switchTab({ url: '/pages/profile/index' })
+      else if (res.tapIndex === 3) hubStore.petBubble = ''
     },
   })
+}
+
+function onSendChat() {
+  if (sendingChat.value) return
+  const t = chatDraft.value.trim()
+  if (t === '') return
+  sendingChat.value = true
+  sendPetMessage(t, (ok) => {
+    sendingChat.value = false
+    if (ok) chatDraft.value = ''
+  })
+}
+
+function onAddTodo() {
+  const t = todoDraft.value.trim()
+  if (t === '') return
+  addHubTodo(t, (ok) => {
+    if (ok) todoDraft.value = ''
+  })
+}
+
+function onToggleTodo(id: string) {
+  toggleHubTodo(id)
+}
+
+function onAddNote() {
+  const b = noteDraft.value.trim()
+  if (b === '') return
+  addHubNote(b, (ok) => {
+    if (ok) noteDraft.value = ''
+  })
+}
+
+function goSessions() {
+  cardOpen.value = false
+  uni.switchTab({ url: '/pages/sessions/index' })
+}
+
+function goCompute() {
+  cardOpen.value = false
+  uni.switchTab({ url: '/pages/compute/index' })
+}
+
+function goPair() {
+  cardOpen.value = false
+  uni.navigateTo({ url: '/pages/pair/index' })
+}
+
+function goProfile() {
+  cardOpen.value = false
+  uni.switchTab({ url: '/pages/profile/index' })
 }
 </script>
 
 <style lang="scss" scoped>
-.pip-perch {
+.pip-root {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.pip-root.is-floating {
+  position: fixed;
+  right: 12px;
+  bottom: 72px;
+  z-index: 60;
+}
+.pip-root.is-inline {
+  width: 100%;
+  padding: 2px 14px 4px;
+}
+.pip-root.is-dim {
+  opacity: 0.14;
+}
+
+/* ── PC 1:1 小鹊快捷指挥卡 ─────────────────────────── */
+.pet-card {
+  width: 344px;
+  background-color: #14171d;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 16px;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+.pet-chead {
   display: flex;
   flex-direction: row;
   align-items: center;
-  padding: 2px 14px 4px;
+  justify-content: space-between;
+  padding: 9px 11px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
-.pip-badge {
-  width: 32px;
-  height: 26px;
-  border-radius: 13px 13px 10px 4px;
-  background-color: #16212c;
-  border: 1.5px solid #2bc4d8;
-  position: relative;
+.pet-ctitle-wrap {
   display: flex;
+  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  margin-right: 8px;
+  flex: 1;
+  overflow: hidden;
+  margin-right: 6px;
 }
-.pip-badge.waiting {
-  border-color: #f59e0b;
-}
-.pip-badge.alert {
-  border-color: #f43f5e;
-}
-.pip-wing {
-  width: 14px;
-  height: 8px;
-  border-radius: 8px 2px 8px 2px;
-  background-color: #f3efe6;
-}
-.pip-eye {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 3.5px;
-  height: 3.5px;
-  border-radius: 2px;
-  background-color: #f59e0b;
-}
-.pip-state-dot {
-  position: absolute;
-  bottom: -2px;
-  right: -2px;
+.pet-mood-dot {
   width: 7px;
   height: 7px;
   border-radius: 4px;
-  background-color: #2dd4a0;
-  border: 1.5px solid #0d0f12;
+  background-color: #2bc4d8;
+  margin-right: 6px;
+  flex-shrink: 0;
 }
-.pip-state-dot.waiting {
-  background-color: #f59e0b;
+.pet-mood-dot.working { background-color: #2dd4a0; }
+.pet-mood-dot.waiting { background-color: #f59e0b; }
+.pet-mood-dot.alert { background-color: #f43f5e; }
+.pet-btitle {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f4f8;
+  white-space: nowrap;
+  margin-right: 6px;
 }
-.pip-state-dot.alert {
-  background-color: #f43f5e;
-}
-.pip-bubble {
-  background-color: #1b1f27;
+.pet-lv-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #2bc4d8;
+  background-color: rgba(43, 196, 216, 0.14);
   border: 1px solid rgba(43, 196, 216, 0.28);
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 1px 6px;
+  flex-shrink: 0;
 }
-.pip-bubble-txt {
+
+/* 4 枚纯图标分段栏 */
+.pet-tabs {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background-color: #0d0f12;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 2px;
+  flex-shrink: 0;
+}
+.pet-tab {
+  position: relative;
+  width: 28px;
+  height: 24px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 2px;
+}
+.pet-tab.on {
+  background-color: #2bc4d8;
+}
+.pet-tab-ico {
+  width: 15px;
+  height: 15px;
+}
+.pet-tab-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background-color: #f59e0b;
+  padding: 0 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pet-tab-badge-txt {
+  color: #161105;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.pet-bacts {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+.pet-ico-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pet-act-ico {
+  width: 14px;
+  height: 14px;
+}
+.pet-close-x {
+  color: #8690a2;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pet-cbody {
+  padding: 10px 11px 11px;
+  display: flex;
+  flex-direction: column;
+}
+.pet-sec {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 8px;
+}
+.pet-sec-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: #768092;
+  margin-bottom: 5px;
+}
+.pet-eng-grid {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.pet-eng-btn {
+  width: 48.5%;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background-color: #1b1f27;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 5px 7px;
+  margin-bottom: 5px;
+}
+.pet-eng-btn.running { border-color: rgba(45, 212, 160, 0.42); }
+.pet-eng-btn.waiting { border-color: rgba(245, 158, 11, 0.48); }
+.pet-eng-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 5px;
+  flex-shrink: 0;
+}
+.pet-eng-glyph { color: #ffffff; font-size: 10px; font-weight: 800; }
+.pet-eng-name {
+  flex: 1;
+  color: #f1f4f8;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pet-eng-st { font-size: 10px; color: #768092; flex-shrink: 0; }
+.pet-eng-st.ok { color: #2dd4a0; font-weight: 700; }
+.pet-eng-st.warn { color: #f59e0b; font-weight: 700; }
+
+.pet-stats {
+  display: flex;
+  flex-direction: row;
+  margin-bottom: 8px;
+}
+.pet-stat-box {
+  flex: 1;
+  background-color: #1b1f27;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 7px 9px;
+  margin-right: 6px;
+  display: flex;
+  flex-direction: column;
+}
+.pet-stat-box.right { margin-right: 0; }
+.pet-stat-k { font-size: 11px; color: #768092; }
+.pet-stat-v { font-size: 14px; font-weight: 800; color: #f1f4f8; margin-top: 2px; }
+.pet-stat-v.ok { color: #2dd4a0; }
+.pet-stat-sub { font-size: 11px; color: #8690a2; margin-top: 1px; }
+
+.pet-notice-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background-color: rgba(43, 196, 216, 0.09);
+  border: 1px solid rgba(43, 196, 216, 0.25);
+  border-radius: 9px;
+  padding: 6px 9px;
+  margin-bottom: 8px;
+}
+.pet-notice-k { font-size: 11px; font-weight: 700; color: #2bc4d8; margin-right: 6px; flex-shrink: 0; }
+.pet-notice-v { flex: 1; font-size: 11px; color: #e4e9f2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pet-cfoot {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.pet-foot-left,
+.pet-foot-right {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+.pet-mode-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: #c5ccd8;
+  background-color: #1b1f27;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  padding: 3px 9px;
+  margin-right: 5px;
+}
+.pet-link {
+  font-size: 11px;
+  font-weight: 600;
+  color: #2bc4d8;
+  margin-left: 10px;
+}
+
+.pet-scroll-list {
+  max-height: 150px;
+  margin-bottom: 8px;
+}
+.pet-empty-txt {
+  padding: 12px 4px;
+  text-align: center;
+  color: #768092;
+  font-size: 12px;
+}
+.pet-chat-item {
+  display: flex;
+  flex-direction: row;
+  margin-bottom: 6px;
+}
+.pet-chat-role {
+  width: 30px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #2bc4d8;
+  flex-shrink: 0;
+}
+.pet-chat-body {
+  flex: 1;
+  font-size: 12px;
+  color: #e4e9f2;
+  line-height: 1.45;
+}
+.pet-inp-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.pet-inp {
+  flex: 1;
+  height: 30px;
+  background-color: #0d0f12;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 0 9px;
+  color: #f1f4f8;
+  font-size: 12px;
+  margin-right: 6px;
+}
+.pet-send-btn {
+  height: 30px;
+  line-height: 30px;
+  background-color: #2bc4d8;
+  color: #061317;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 11px;
+}
+.pet-todo-row,
+.pet-note-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 5px 7px;
+  background-color: #1b1f27;
+  border-radius: 8px;
+  margin-bottom: 4px;
+}
+.pet-chk {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px solid #556070;
+  margin-right: 7px;
+  flex-shrink: 0;
+}
+.pet-chk.on {
+  background-color: #2dd4a0;
+  border-color: #2dd4a0;
+}
+.pet-todo-txt,
+.pet-note-title {
+  flex: 1;
+  font-size: 12px;
+  color: #e4e9f2;
+}
+.pet-todo-txt.done {
+  text-decoration-line: line-through;
+  color: #768092;
+}
+
+/* ── 林间喜鹊精灵本体与地面胶囊 ─────────────────────── */
+.pet-dock-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+}
+.pet-bubble {
+  background-color: #14171d;
+  border: 1px solid rgba(43, 196, 216, 0.34);
+  border-radius: 14px;
+  padding: 5px 10px;
+  margin-right: 6px;
+  margin-bottom: 18px;
+  max-width: 190px;
+}
+.pet-bubble-txt {
   color: #e4e9f2;
   font-size: 12px;
+}
+.pet-sprite-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.pet-sprite-wrap {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition-property: transform;
+  transition-duration: 180ms;
+}
+.pet-sprite-wrap.pecking {
+  transform: translateY(3px) rotate(-10deg);
+}
+.pet-sprite-wrap.sleeping {
+  opacity: 0.84;
+}
+.pet-sprite-img {
+  width: 68px;
+  height: 68px;
+}
+.pet-count-badge {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  min-width: 19px;
+  height: 19px;
+  border-radius: 10px;
+  border: 2px solid #0c1018;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pet-count-badge.warn { background-color: #f59e0b; }
+.pet-count-badge.todo { background-color: #2bc4d8; }
+.pet-count-txt {
+  color: #061317;
+  font-size: 10px;
+  font-weight: 800;
+}
+.pet-ground-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(16, 19, 24, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 2px 9px;
+  margin-top: -4px;
+}
+.pet-ground-pill.warn {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+.pet-ground-pill.ok {
+  border-color: rgba(45, 212, 160, 0.45);
+}
+.pgp-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background-color: #2bc4d8;
+  margin-right: 5px;
+}
+.pgp-dot.warn { background-color: #f59e0b; }
+.pgp-dot.ok { background-color: #2dd4a0; }
+.pgp-txt {
+  color: #e4e9f2;
+  font-size: 11px;
+  font-weight: 600;
 }
 </style>

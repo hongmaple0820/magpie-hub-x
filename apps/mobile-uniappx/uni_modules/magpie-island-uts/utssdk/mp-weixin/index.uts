@@ -1,4 +1,4 @@
-import { IslandState } from '../interface.uts'
+import { IslandOemProfile, IslandState } from '../interface.uts'
 
 const TABBAR_ROUTES = new Set<string>([
   'pages/cockpit/index',
@@ -27,7 +27,84 @@ function swallowPromise(maybePromise: unknown): void {
   }
 }
 
-// 微信小程序与 H5 通过 stores/hub.ts 响应式驱动全局 <MiniIsland /> 悬浮胶囊，并在处于 TabBar 页时安全同步角标
+export function getIslandOemProfile(): IslandOemProfile {
+  try {
+    const info = typeof uni !== 'undefined' && typeof uni.getSystemInfoSync === 'function'
+      ? uni.getSystemInfoSync()
+      : null
+    const rawBrand = String((info as any)?.brand ?? (info as any)?.deviceBrand ?? '').toLowerCase()
+    const rawSys = String((info as any)?.system ?? (info as any)?.osName ?? '').toLowerCase()
+    if (rawBrand.includes('apple') || rawBrand.includes('iphone') || rawSys.includes('ios')) {
+      return {
+        oemId: 'apple',
+        brand: 'Apple',
+        nativeName: 'Apple 灵动岛',
+        apiStandard: 'Dynamic Island 自适应页内胶囊',
+        supportsNativeCapsule: false,
+        supportsOverlayCutout: false,
+      }
+    }
+    if (rawBrand.includes('xiaomi') || rawBrand.includes('redmi') || rawBrand.includes('poco')) {
+      return {
+        oemId: 'hyperos',
+        brand: 'Xiaomi / Redmi',
+        nativeName: '小米澎湃 超级岛',
+        apiStandard: 'HyperOS 超级岛自适应胶囊',
+        supportsNativeCapsule: false,
+        supportsOverlayCutout: false,
+      }
+    }
+    if (rawBrand.includes('huawei') || rawSys.includes('harmony')) {
+      return {
+        oemId: 'harmony',
+        brand: 'HUAWEI',
+        nativeName: '鸿蒙 实况窗',
+        apiStandard: 'HarmonyOS 实况窗自适应胶囊',
+        supportsNativeCapsule: false,
+        supportsOverlayCutout: false,
+      }
+    }
+    if (rawBrand.includes('honor')) {
+      return {
+        oemId: 'magicos',
+        brand: 'HONOR',
+        nativeName: '荣耀 灵动胶囊',
+        apiStandard: 'MagicOS 灵动胶囊自适应',
+        supportsNativeCapsule: false,
+        supportsOverlayCutout: false,
+      }
+    }
+    if (rawBrand.includes('oppo') || rawBrand.includes('oneplus') || rawBrand.includes('realme')) {
+      return {
+        oemId: 'coloros',
+        brand: 'OPPO / OnePlus',
+        nativeName: 'ColorOS 流体云',
+        apiStandard: 'ColorOS 流体云自适应胶囊',
+        supportsNativeCapsule: false,
+        supportsOverlayCutout: false,
+      }
+    }
+    if (rawBrand.includes('vivo') || rawBrand.includes('iqoo')) {
+      return {
+        oemId: 'originos',
+        brand: 'vivo / iQOO',
+        nativeName: 'OriginOS 原子岛',
+        apiStandard: 'OriginOS 原子岛自适应胶囊',
+        supportsNativeCapsule: false,
+        supportsOverlayCutout: false,
+      }
+    }
+  } catch (_e) {}
+  return {
+    oemId: 'hyperos',
+    brand: 'Magpie HUD',
+    nativeName: '鹊枢 灵动岛',
+    apiStandard: '多端自适应灵动岛胶囊',
+    supportsNativeCapsule: false,
+    supportsOverlayCutout: false,
+  }
+}
+
 export function updateDynamicIsland(state: IslandState): void {
   if (!isOnTabBarPage()) return
   try {

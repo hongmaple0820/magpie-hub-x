@@ -28,15 +28,17 @@ declare module '@/uni_modules/magpie-crypto-uts' {
 }
 
 declare module '@/uni_modules/magpie-island-uts' {
-  import type { IslandState } from './utils/hub-protocol'
+  import type { IslandOemProfile, IslandState } from './utils/hub-protocol'
   export function updateDynamicIsland(state: IslandState): void
   export function stopDynamicIsland(): void
+  export function getIslandOemProfile(): IslandOemProfile
 }
 
 declare module '@/uni_modules/magpie-pet-uts' {
   import type { PetMood } from './utils/hub-protocol'
   export function triggerPetHaptic(kind: 'light' | 'medium' | 'heavy'): void
   export function startFloatingPet(skin: string, mood: PetMood): void
+  export function syncFloatingPet(skin: string, mood: PetMood, badgeCount: number, statusText: string): void
   export function stopFloatingPet(): void
 }
 

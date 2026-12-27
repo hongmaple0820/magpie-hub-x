@@ -399,6 +399,15 @@ export type VoiceTelemetry = {
   totalMs: number | null
 }
 
+export type IslandOemProfile = {
+  oemId: string
+  brand: string
+  nativeName: string
+  apiStandard: string
+  supportsNativeCapsule: boolean
+  supportsOverlayCutout: boolean
+}
+
 export type IslandState = {
   active: boolean
   tightestLevel: string
@@ -407,6 +416,11 @@ export type IslandState = {
   headline: string
   topAskId: string
   topAskRiskRank: number
+  agentsBrief: string
+  tokenBrief: string
+  quotaBrief: string
+  resetBrief: string
+  overlayMode: boolean
 }
 
 export type PetMood = 'idle' | 'sleep' | 'working' | 'waiting' | 'happy' | 'alert'

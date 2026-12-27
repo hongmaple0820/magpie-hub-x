@@ -51,7 +51,7 @@
       <text class="jump-pill" @click="jumpToBottom">回到底部</text>
     </view>
 
-    <PipPet :hidden-overlay="showMentionMenu || showSlashMenu" />
+    <PipPet mode="inline" :hidden-overlay="showMentionMenu || showSlashMenu" />
 
     <view v-if="showMentionMenu" class="mention-sheet">
       <text class="mention-opt" @click="pickMention('all')">@all · 全部成员</text>

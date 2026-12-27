@@ -142,6 +142,8 @@
         :latency-ms="focusHost?.latencyMs ?? 0"
       />
     </scroll-view>
+
+    <PipPet mode="floating" />
   </view>
 </template>
 
@@ -158,6 +160,7 @@ import { agentBrand } from '../../utils/agents'
 import { capsuleRightPx, safeTopPx } from '../../utils/layout'
 import HostSwitcher from '../../components/HostSwitcher.uvue'
 import MiniIsland from '../../components/MiniIsland.uvue'
+import PipPet from '../../components/PipPet.uvue'
 import AskCard from '../../components/AskCard.uvue'
 import ThermalReceipt from '../../components/ThermalReceipt.uvue'
 
