@@ -121,6 +121,7 @@ export async function createHubServer({
         todos: hud.listTodos(),
         notes: hud.listNotes({ archived: false }),
         settings: hud.readSettings(),
+        kestrel: hud.kestrelStatus?.() ?? { configured: false, online: false, url: null, sessionCount: 0, askCount: 0 },
       };
       snapshotCache.set(cacheKey, { at: Date.now(), data });
       return data;
@@ -193,6 +194,7 @@ export async function createHubServer({
   const agentHub = new AgentHub({
     botGroup,
     spawnRunner: agentSpawnRunner,
+    kestrelSender: (args) => hud.sendKestrelMessage(args),
     onEvent: (ev) => {
       voiceMgr.onAgentEvent(ev);
       broadcastEncrypted("agent.event", ev);

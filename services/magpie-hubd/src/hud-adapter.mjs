@@ -31,6 +31,7 @@ export async function createHudAdapter({ hudLibDir, channelDirOverride, bundledH
   let petChatMod;
   let petPacksMod;
   let collabHubMod = null;
+  let kestrelMod = null;
   let libDir = "bundled";
 
   if (bundledHudModules) {
@@ -47,6 +48,8 @@ export async function createHudAdapter({ hudLibDir, channelDirOverride, bundledH
       msgMod,
       petChatMod,
       petPacksMod,
+      collabHubMod = null,
+      kestrelMod = null,
     } = bundledHudModules);
   } else {
     libDir = resolveHudLibDir(hudLibDir);
@@ -70,6 +73,7 @@ export async function createHudAdapter({ hudLibDir, channelDirOverride, bundledH
       petChatMod,
       petPacksMod,
       collabHubMod,
+      kestrelMod,
     ] = await Promise.all([
       imp("channel.mjs"),
       imp("sessions.mjs"),
@@ -84,6 +88,7 @@ export async function createHudAdapter({ hudLibDir, channelDirOverride, bundledH
       imp("pet-chat.mjs"),
       imp("pet-packs.mjs"),
       impOpt("collab-hub.mjs"),
+      impOpt("kestrel-bridge.mjs"),
     ]);
   }
 
@@ -94,6 +99,13 @@ export async function createHudAdapter({ hudLibDir, channelDirOverride, bundledH
     beat: () => channelMod.beat(chDir()),
     pendingAsks: () => channelMod.pendingAsks(chDir()),
     answerAsk: (id, value, opts) => channelMod.answerAsk(id, value, chDir(), opts),
+    kestrelPendingAsks: () => kestrelMod?.fetchKestrelAsks?.() ?? Promise.resolve([]),
+    answerKestrelAsk: (id, value, opts) =>
+      kestrelMod?.answerKestrelAsk?.(id, value, opts) ?? Promise.resolve({ ok: false, error: "kestrel_bridge_unavailable" }),
+    kestrelStatus: () =>
+      kestrelMod?.getKestrelStatus?.() ?? { configured: false, online: false, url: null, sessionCount: 0, askCount: 0 },
+    sendKestrelMessage: (args) =>
+      kestrelMod?.sendKestrelMessage?.(args) ?? Promise.resolve({ ok: false, error: "kestrel_bridge_unavailable" }),
     channelStatus: () => channelMod.channelStatus(chDir()),
     listSessions: () => sessionsMod.listSessions(),
     listQuotas: () => usageIdx.listQuotas(),

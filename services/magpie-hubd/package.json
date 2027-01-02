@@ -1,6 +1,6 @@
 {
   "name": "@magpie-hub/hubd",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "main": "./src/hub-server.mjs",
   "exports": {

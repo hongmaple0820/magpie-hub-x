@@ -8,6 +8,7 @@ const ENGINE_COMMANDS = Object.freeze({
   opencode: "opencode",
   dsh: "dsh",
   qwen: "qwen",
+  kestrel: "kestrel",
   "custom-acp": "opencode",
 });
 
@@ -53,6 +54,13 @@ export function buildAgentCommand({
   if (cleanEngine === "opencode") {
     const args = ["run", textPrompt];
     if (hasCustomModel) args.push("-m", String(modelId));
+    return { cmd, args };
+  }
+
+  if (cleanEngine === "kestrel") {
+    const args = ["chat", textPrompt];
+    if (resumeSessionId) args.push("--session", String(resumeSessionId));
+    if (hasCustomModel) args.push("--model", String(modelId));
     return { cmd, args };
   }
 
@@ -120,10 +128,11 @@ function defaultSpawnRunner({ cmd, args, cwd }) {
  *   clientMessageId idempotency, and (instanceId, turnToken) fenced cancellation.
  */
 export class AgentHub {
-  constructor({ botGroup = null, onEvent = null, spawnRunner = defaultSpawnRunner, maxEventsPerSession = 500 } = {}) {
+  constructor({ botGroup = null, onEvent = null, spawnRunner = defaultSpawnRunner, kestrelSender = null, maxEventsPerSession = 500 } = {}) {
     this.botGroup = botGroup;
     this.onEvent = onEvent;
     this.spawnRunner = spawnRunner;
+    this.kestrelSender = kestrelSender;
     this.maxEventsPerSession = maxEventsPerSession;
     this.sessions = new Map(); // sessionKey -> state
     this.clientMsgCache = new Map(); // clientMessageId -> accepted summary
@@ -233,7 +242,8 @@ export class AgentHub {
     st.botId = turnReq.botId;
     st.groupId = turnReq.groupId;
 
-    const { cmd, args } = buildAgentCommand(turnReq);
+    const useKestrelSender =
+      String(turnReq.engine || "").toLowerCase() === "kestrel" && typeof this.kestrelSender === "function";
     this.#appendEvent(st, {
       type: "turn.started",
       instanceId,
@@ -243,8 +253,6 @@ export class AgentHub {
       engine: turnReq.engine,
     });
 
-    const child = this.spawnRunner({ cmd, args, cwd: turnReq.workspacePath, sessionKey: st.sessionKey, turnReq });
-    st.child = child;
     let buf = "";
     let fullText = "";
     let settled = false;
@@ -288,6 +296,62 @@ export class AgentHub {
         this.#startTurnNow(st, nextReq);
       }
     };
+
+    if (useKestrelSender) {
+      const ac = new AbortController();
+      st.child = { kill: () => ac.abort() };
+      Promise.resolve()
+        .then(() =>
+          this.kestrelSender({
+            sessionId: turnReq.resumeSessionId || undefined,
+            text: turnReq.prompt,
+            model: turnReq.modelId !== "cli-default" ? turnReq.modelId : undefined,
+            signal: ac.signal,
+          }),
+        )
+        .then((res) => {
+          if (st.cancelledToken === turnToken || ac.signal.aborted) {
+            finishTurn("cancelled", { reason: "user_cancelled" });
+            return;
+          }
+          if (!res?.ok) {
+            finishTurn("error", { error: String(res?.error || "Kestrel message delivery failed") });
+            return;
+          }
+          const replyText = String(res.reply ?? "");
+          if (replyText) {
+            fullText += replyText;
+            this.#appendEvent(st, {
+              type: "agent.delta",
+              instanceId,
+              turnToken,
+              botId: turnReq.botId,
+              kind: "delta",
+              text: replyText,
+              sessionId: res.sessionId || turnReq.resumeSessionId || null,
+            });
+          }
+          finishTurn("done", { code: 0, sessionId: res.sessionId || turnReq.resumeSessionId || null });
+        })
+        .catch((err) => {
+          if (st.cancelledToken === turnToken || ac.signal.aborted || err?.name === "AbortError") {
+            finishTurn("cancelled", { reason: "user_cancelled" });
+          } else {
+            finishTurn("error", { error: String(err?.message || err) });
+          }
+        });
+      return {
+        ok: true,
+        sessionKey: st.sessionKey,
+        status: "running",
+        instanceId,
+        turnToken,
+      };
+    }
+
+    const { cmd, args } = buildAgentCommand(turnReq);
+    const child = this.spawnRunner({ cmd, args, cwd: turnReq.workspacePath, sessionKey: st.sessionKey, turnReq });
+    st.child = child;
 
     const handleChunk = (chunk) => {
       buf += String(chunk || "");

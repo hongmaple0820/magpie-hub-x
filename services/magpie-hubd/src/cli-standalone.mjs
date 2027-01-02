@@ -12,6 +12,8 @@ import * as notesMod from "../../../../magpie-plugin-pack/plugins/magpie-hud/lib
 import * as msgMod from "../../../../magpie-plugin-pack/plugins/magpie-hud/lib/messaging.mjs";
 import * as petChatMod from "../../../../magpie-plugin-pack/plugins/magpie-hud/lib/pet-chat.mjs";
 import * as petPacksMod from "../../../../magpie-plugin-pack/plugins/magpie-hud/lib/pet-packs.mjs";
+import * as collabHubMod from "../../../../magpie-plugin-pack/plugins/magpie-hud/lib/collab-hub.mjs";
+import * as kestrelMod from "../../../../magpie-plugin-pack/plugins/magpie-hud/lib/kestrel-bridge.mjs";
 
 import { createHubServer } from "./hub-server.mjs";
 import { createTransportManager } from "./transport-manager.mjs";
@@ -29,6 +31,8 @@ const bundledHudModules = {
   msgMod,
   petChatMod,
   petPacksMod,
+  collabHubMod,
+  kestrelMod,
 };
 
 const cmd = process.argv[2] || "start";

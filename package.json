@@ -1,6 +1,6 @@
 {
   "name": "magpie-hub-x",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "鹊枢 X (Magpie Hub X) — 跨端多 Agent 实时指挥中枢 (uni-app x + 微信小程序 + E2EE 穿透中继 + 多 Bot 群聊协作 + 灵动岛/桌宠/穿戴)",

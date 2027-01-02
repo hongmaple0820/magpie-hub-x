@@ -580,9 +580,14 @@ async function run() {
       if (!sec) return { found: false, bootSplashSeen, bootSplashSkipped };
       const btn = Array.from(sec.querySelectorAll('button')).find((b) => b.textContent.includes('生成配对码'));
       if (btn) btn.click();
-      await new Promise((r) => setTimeout(r, 800));
-      const hasSvg = Boolean(sec.querySelector('svg'));
-      const text = sec.innerText.replace(/\\s+/g, ' ').trim();
+      let hasSvg = false;
+      let text = '';
+      for (let i = 0; i < 40; i++) {
+        await new Promise((r) => setTimeout(r, 150));
+        hasSvg = Boolean(sec.querySelector('svg'));
+        text = sec.innerText.replace(/\\s+/g, ' ').trim();
+        if (hasSvg && /OTP\\s+[A-Z0-9-]+/i.test(text)) break;
+      }
       // Test QR lightbox open + Esc close
       const qrThumb = sec.querySelector('.qr-thumb');
       if (qrThumb) qrThumb.click();

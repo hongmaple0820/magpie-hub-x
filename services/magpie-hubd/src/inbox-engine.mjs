@@ -9,8 +9,12 @@ export class UnifiedInboxEngine {
   async getInbox() {
     const items = [];
 
-    // 1. Live channel approvals & questions -> decide
-    const asks = this.hud.pendingAsks().filter((a) => !a.answered);
+    // 1. Live channel approvals & questions (+ Kestrel local gateway) -> decide
+    const localAsks = this.hud.pendingAsks().filter((a) => !a.answered);
+    const kestrelAsks = this.hud.kestrelPendingAsks
+      ? await this.hud.kestrelPendingAsks().catch(() => [])
+      : [];
+    const asks = [...localAsks, ...kestrelAsks.filter((a) => !a.answered)];
     for (const a of asks) {
       const level = a.risk?.level || "low";
       const rk = normalizeRiskRank(level);
@@ -91,7 +95,10 @@ export class UnifiedInboxEngine {
       return { ok: true, resumed: rawId };
     }
 
-    const asks = this.hud.pendingAsks();
+    const isKestrelAsk = String(rawId).startsWith("kestrel_");
+    const asks = isKestrelAsk && this.hud.kestrelPendingAsks
+      ? await this.hud.kestrelPendingAsks().catch(() => [])
+      : this.hud.pendingAsks();
     const target = asks.find((a) => a.id === rawId);
     if (target) {
       const rk = normalizeRiskRank(target.risk?.level || "low");
@@ -112,6 +119,9 @@ export class UnifiedInboxEngine {
       }
     }
 
+    if (isKestrelAsk && this.hud.answerKestrelAsk) {
+      return this.hud.answerKestrelAsk(rawId, value, { by, feedback });
+    }
     return this.hud.answerAsk(rawId, value, { by, feedback });
   }
 }

@@ -50,6 +50,8 @@ const BRAND_MAP: Record<string, AgentBrandMeta> = {
   deveco: { id: 'deveco', name: 'DevEco Code', short: 'DevEco', glyph: 'DE', color: '#0a59f7', softBg: 'rgba(10, 89, 247, 0.16)' },
   workbuddy: { id: 'workbuddy', name: 'WorkBuddy', short: 'WBuddy', glyph: 'WB', color: '#3b82f6', softBg: 'rgba(59, 130, 246, 0.16)' },
   codebuddy: { id: 'codebuddy', name: 'CodeBuddy', short: 'CBuddy', glyph: 'CB', color: '#2563eb', softBg: 'rgba(37, 99, 235, 0.16)' },
+  kestrel: { id: 'kestrel', name: 'Kestrel · 隼枢', short: 'Kestrel', glyph: 'KS', color: '#e0532c', softBg: 'rgba(224, 83, 44, 0.16)' },
+  lmh: { id: 'kestrel', name: 'Kestrel · 隼枢', short: 'Kestrel', glyph: 'KS', color: '#e0532c', softBg: 'rgba(224, 83, 44, 0.16)' },
 }
 
 const FALLBACK_COLORS = ['#3b82f6', '#10b981', '#8b5cf6', '#f59e0b', '#06b6d4', '#ec4899', '#6366f1', '#14b8a6']

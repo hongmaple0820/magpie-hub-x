@@ -19,14 +19,14 @@
           </view>
           <switch :checked="hubStore.localHudEnabled" color="#2bc4d8" @change="onLocalHud" />
         </view>
-        <view class="setting-row">
+        <view v-if="showSystemIsland" class="setting-row">
           <view class="sk-col">
             <text class="sk">系统挖孔悬浮灵动岛（App 外）</text>
             <text class="sk-sub">贴合前置镜头，支持单点展开遥测卡片</text>
           </view>
           <switch :checked="hubStore.islandOverlayEnabled" color="#2bc4d8" @change="onIslandOverlay" />
         </view>
-        <view class="oem-row">
+        <view v-if="showOemCutout" class="oem-row">
           <view
             v-for="o in OEM_STYLE_OPTIONS"
             :key="o.id"
@@ -37,8 +37,14 @@
             <text class="skin-txt" :class="{ on: hubStore.islandOemStyle === o.id }">{{ o.label }}</text>
           </view>
         </view>
+        <view v-else class="setting-row">
+          <view class="sk-col">
+            <text class="sk">形态能力说明 · {{ platformLabel }}</text>
+            <text class="sk-sub">{{ boundarySummary }}</text>
+          </view>
+        </view>
         <view class="setting-row">
-          <text class="sk">本机桌宠小鹊（悬浮 / 画中画）</text>
+          <text class="sk">{{ petSwitchLabel }}</text>
           <switch :checked="hubStore.localPetEnabled" color="#2bc4d8" @change="onLocalPet" />
         </view>
         <view class="skin-grid">
@@ -197,6 +203,12 @@
 import { computed, onMounted, ref } from 'vue'
 import { capsuleRightPx, safeTopPx } from '../../utils/layout'
 import {
+  PLATFORM_LABEL,
+  isDegraded,
+  isSupported,
+  platformBoundarySummary,
+} from '../../utils/capabilities'
+import {
   addHubNote,
   addHubTodo,
   clearPetChat,
@@ -245,6 +257,14 @@ const petPacks = computed(() => hubStore.petPacks)
 const petChat = computed(() => hubStore.petChat)
 const todos = computed(() => hubStore.todos)
 const notes = computed(() => hubStore.notes)
+
+const platformLabel = PLATFORM_LABEL
+const boundarySummary = platformBoundarySummary()
+const showSystemIsland = isSupported('systemIslandOverlay')
+const showOemCutout = isSupported('oemCutoutTuning')
+const petSwitchLabel = isDegraded('systemPipPet')
+  ? '应用内悬浮小鹊（仅当前页）'
+  : '本机桌宠小鹊（悬浮 / 画中画）'
 
 const petDraft = ref('')
 const sendingPet = ref(false)

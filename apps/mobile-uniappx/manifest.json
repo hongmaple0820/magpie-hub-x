@@ -2,8 +2,8 @@
     "name" : "Magpie Hub X",
     "appid" : "__UNI__590C68A",
     "description" : "鹊枢 X — 跨端多 Agent 实时指挥中枢 (HUD + 灵动岛 + 桌宠小鹊 + 多 Bot 群聊 + 手环)",
-    "versionName" : "0.1.0",
-    "versionCode" : "100",
+    "versionName" : "0.1.1",
+    "versionCode" : "101",
     "uni-app-x" : {
         "vapor" : true,
         "vapor-default-script-lang" : "ts",

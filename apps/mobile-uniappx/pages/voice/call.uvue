@@ -10,7 +10,7 @@
       <view class="mode-row">
         <text class="chip" :class="{ on: voiceMode === 'l0' }" @click="switchMode('l0')">极速指令</text>
         <text class="chip" :class="{ on: voiceMode === 'l2-cascaded' }" @click="switchMode('l2-cascaded')">级联对话</text>
-        <text class="chip" :class="{ on: voiceMode === 'realtime' }" @click="switchMode('realtime')">原生实时</text>
+        <text v-if="canRealtimeVoice" class="chip" :class="{ on: voiceMode === 'realtime' }" @click="switchMode('realtime')">原生实时</text>
       </view>
       <view class="mode-row">
         <text class="chip" :class="{ on: targetMode === 'auto' }" @click="targetMode = 'auto'">默认 Agent</text>
@@ -58,6 +58,10 @@ import { hubStore } from '../../stores/hub'
 import { safeTopPx } from '../../utils/layout'
 import { getBool, getNum, getObj, getStr } from '../../utils/hub-protocol'
 import { connections } from '../../utils/transport'
+import { capabilityNote, isSupported } from '../../utils/capabilities'
+
+const canRealtimeVoice = isSupported('realtimeVoice')
+const realtimeFallbackNote = capabilityNote('realtimeVoice')
 
 const listening = ref(false)
 const sending = ref(false)
@@ -101,6 +105,11 @@ onUnmounted(() => {
 })
 
 function switchMode(m: string) {
+  if (m === 'realtime' && !canRealtimeVoice) {
+    voiceMode.value = 'l2-cascaded'
+    uni.showToast({ title: realtimeFallbackNote || '当前形态暂不支持原生实时语音', icon: 'none' })
+    return
+  }
   voiceMode.value = m
   if (m === 'realtime') {
     const conn = connections.get(hubStore.activeHostId)

@@ -34,11 +34,16 @@
     </view>
 
     <!-- #ifndef H5 -->
-    <view class="mh-card">
+    <view v-if="canScanQr" class="mh-card">
       <text class="title">相机扫码</text>
       <button class="scan-btn" :disabled="pairing" @click="scanQr">扫描电脑端二维码</button>
     </view>
     <!-- #endif -->
+
+    <view v-if="lanNote !== ''" class="mh-card">
+      <text class="title">连接模式说明 · {{ platformLabel }}</text>
+      <text class="invalid-txt">{{ lanNote }}</text>
+    </view>
 
     <!-- #ifdef MP-WEIXIN -->
     <view v-if="isMpDevelop" class="mh-card dev-card">
@@ -62,11 +67,15 @@ import {
   isWeixinDevelopEnv,
   setWeixinLocalDevFallback,
 } from '../../utils/transport'
+import { PLATFORM_LABEL, capabilityNote, isSupported } from '../../utils/capabilities'
 
 const manualUri = ref('')
 const pairing = ref(false)
 const isMpDevelop = ref(isWeixinDevelopEnv())
 const localDevFallback = ref(getWeixinLocalDevFallback())
+const platformLabel = PLATFORM_LABEL
+const canScanQr = isSupported('cameraScanQr')
+const lanNote = capabilityNote('directLanWs')
 
 const parsedPreview = computed(() => {
   if (manualUri.value.trim() === '') return null
